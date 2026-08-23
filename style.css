@@ -507,8 +507,11 @@ select.target-select {
 }
 
 .mini-bar-fill {
+  display: block;
   height: 100%;
+  width: 0%;
   border-radius: 3px;
+  transition: width 0.3s ease;
 }
 
 .history-side {
