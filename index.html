@@ -1,1463 +1,217 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
-  <meta name="theme-color" content="#14161a">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="mobile-web-app-capable" content="yes">
-  <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="icon" href="icon-192.png" type="image/png">
-  <title>The Ledger — Training Log</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-    rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    :root {
-      --bg: #14161a;
-      --bg-elevated: #1a1d23;
-      --card: #20232b;
-      --card-2: #262a33;
-      --line: #2e323b;
-      --ink: #f1eee7;
-      --ink-dim: #8b8f98;
-      --ink-faint: #5b5f68;
-      --amber: #f5a623;
-      --amber-dim: #5a4520;
-      --ember: #e4572e;
-      --ember-dim: #4a2419;
-      --sage: #8fb996;
-      --sage-dim: #2c3b2f;
-      --radius: 14px;
-      --safe-top: env(safe-area-inset-top, 0px);
-      --safe-bottom: env(safe-area-inset-bottom, 0px);
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      * {
-        animation-duration: 0.001ms !important;
-        transition-duration: 0.001ms !important;
-      }
-    }
-
-    html,
-    body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--ink);
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      overscroll-behavior-y: none;
-    }
-
-    body {
-      display: flex;
-      justify-content: center;
-      min-height: 100vh;
-    }
-
-    .app {
-      width: 100%;
-      max-width: 480px;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      position: relative;
-      background:
-        radial-gradient(ellipse 600px 300px at 50% -10%, rgba(245, 166, 35, 0.07), transparent);
-    }
-
-    /* ---------- Header ---------- */
-    .topbar {
-      padding: calc(18px + var(--safe-top)) 18px 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      border-bottom: 1px solid var(--line);
-      background: var(--bg-elevated);
-    }
-
-    .brand-name {
-      font-family: 'Bebas Neue', sans-serif;
-      font-size: 1.9rem;
-      letter-spacing: 0.04em;
-      line-height: 1;
-      color: var(--ink);
-    }
-
-    .brand-sub {
-      font-size: 0.72rem;
-      color: var(--ink-faint);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      margin-top: 4px;
-    }
-
-    .date-line {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
-      color: var(--ink-dim);
-      margin-top: 6px;
-      letter-spacing: 0.03em;
-    }
-
-    .streak-badge {
-      text-align: center;
-      position: relative;
-      padding: 6px 14px;
-      border: 1px dashed var(--amber-dim);
-      border-radius: 10px;
-      background: rgba(245, 166, 35, 0.06);
-    }
-
-    .streak-num {
-      font-family: 'Bebas Neue', sans-serif;
-      font-size: 2rem;
-      color: var(--amber);
-      line-height: 1;
-    }
-
-    .streak-label {
-      font-size: 0.6rem;
-      color: var(--ink-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      margin-top: 2px;
-    }
-
-    /* ---------- Content ---------- */
-    .content {
-      flex: 1;
-      padding: 16px 16px calc(96px + var(--safe-bottom));
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .panel {
-      display: none;
-      flex-direction: column;
-      gap: 14px;
-      animation: fadeIn 0.25s ease;
-    }
-
-    .panel.active {
-      display: flex;
-    }
-
-    @keyframes fadeIn {
-      from {
-        opacity: 0;
-        transform: translateY(4px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 16px;
-    }
-
-    .card-title {
-      font-family: 'Bebas Neue', sans-serif;
-      font-size: 1.15rem;
-      letter-spacing: 0.03em;
-      color: var(--ink);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .eyebrow {
-      font-size: 0.68rem;
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      color: var(--ink-faint);
-      margin-bottom: 10px;
-      display: block;
-    }
-
-    /* ---------- Progress ---------- */
-    .stat-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 0.85rem;
-      margin-bottom: 6px;
-    }
-
-    .stat-row .label {
-      color: var(--ink-dim);
-    }
-
-    .stat-row .value {
-      font-family: 'JetBrains Mono', monospace;
-      color: var(--ink);
-      font-weight: 600;
-    }
-
-    .bar-track {
-      width: 100%;
-      height: 9px;
-      border-radius: 5px;
-      background: var(--bg);
-      overflow: hidden;
-      margin-bottom: 16px;
-      border: 1px solid var(--line);
-    }
-
-    .bar-track:last-of-type {
-      margin-bottom: 0;
-    }
-
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 5px;
-      transition: width 0.4s ease;
-    }
-
-    .bar-fill.amber {
-      background: linear-gradient(90deg, var(--amber), #ffcb6b);
-    }
-
-    .bar-fill.sage {
-      background: linear-gradient(90deg, var(--sage), #c3e6c9);
-    }
-
-    .bar-fill.ember {
-      background: linear-gradient(90deg, var(--ember), #ff8a5c);
-    }
-
-    .bar-fill.over {
-      background: linear-gradient(90deg, var(--ember), #ff6b4a) !important;
-    }
-
-    .stat-row .value.over {
-      color: var(--ember);
-    }
-
-    /* ---------- Forms ---------- */
-    .field-row {
-      display: flex;
-      gap: 8px;
-      margin-top: 4px;
-    }
-
-    input,
-    select {
-      background: var(--bg);
-      border: 1px solid var(--line);
-      color: var(--ink);
-      padding: 11px 12px;
-      border-radius: 9px;
-      font-size: 0.88rem;
-      font-family: 'Inter', sans-serif;
-      min-width: 0;
-    }
-
-    input::placeholder {
-      color: var(--ink-faint);
-    }
-
-    input:focus,
-    select:focus,
-    button:focus-visible {
-      outline: 2px solid var(--amber);
-      outline-offset: 1px;
-    }
-
-    input[type="text"] {
-      flex: 2;
-    }
-
-    input[type="number"] {
-      flex: 1;
-    }
-
-    button {
-      font-family: 'Inter', sans-serif;
-      font-weight: 600;
-      font-size: 0.85rem;
-      border: none;
-      border-radius: 9px;
-      padding: 11px 16px;
-      cursor: pointer;
-      color: #14161a;
-      background: var(--amber);
-      transition: transform 0.08s ease, opacity 0.15s ease;
-    }
-
-    button:active {
-      transform: scale(0.96);
-    }
-
-    button.ghost {
-      background: transparent;
-      color: var(--ink-dim);
-      border: 1px solid var(--line);
-    }
-
-    button.danger-ghost {
-      background: transparent;
-      color: var(--ember);
-      border: 1px solid var(--ember-dim);
-      padding: 6px 10px;
-      font-size: 0.75rem;
-    }
-
-    button.block {
-      width: 100%;
-    }
-
-    select.target-select {
-      font-weight: 600;
-      -webkit-appearance: none;
-      -moz-appearance: none;
-      appearance: none;
-      padding: 9px 30px 9px 12px;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238b8f98' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 12px center;
-      background-size: 10px 6px;
-      line-height: 1.2;
-    }
-
-    /* ---------- Chips ---------- */
-    .chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 14px;
-    }
-
-    .chip {
-      background: var(--bg);
-      border: 1px solid var(--line);
-      color: var(--ink-dim);
-      padding: 7px 11px;
-      border-radius: 20px;
-      font-size: 0.72rem;
-      cursor: pointer;
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .chip:active {
-      transform: scale(0.95);
-      border-color: var(--amber);
-      color: var(--ink);
-    }
-
-    /* ---------- List items ---------- */
-    .entry {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--line);
-      font-size: 0.85rem;
-      gap: 10px;
-    }
-
-    .entry:last-child {
-      border-bottom: none;
-    }
-
-    .entry .meta {
-      color: var(--ink-dim);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.78rem;
-      white-space: nowrap;
-    }
-
-    .entry .name {
-      flex: 1;
-    }
-
-    .entry .name strong {
-      font-weight: 600;
-    }
-
-    .del-x {
-      background: transparent;
-      border: none;
-      color: var(--ember);
-      font-size: 0.95rem;
-      padding: 2px 4px;
-      cursor: pointer;
-    }
-
-    .empty-state {
-      color: var(--ink-faint);
-      font-size: 0.82rem;
-      padding: 10px 0;
-      text-align: center;
-      font-style: italic;
-    }
-
-    /* ---------- Recovery grid ---------- */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    /* ---------- History ---------- */
-    .history-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 0;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .history-row:last-child {
-      border-bottom: none;
-    }
-
-    .history-date {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.78rem;
-      color: var(--ink-dim);
-      width: 64px;
-      flex-shrink: 0;
-    }
-
-    .history-bars {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin: 0 10px;
-    }
-
-    .mini-bar-track {
-      width: 100%;
-      height: 5px;
-      background: var(--bg);
-      border-radius: 3px;
-      overflow: hidden;
-    }
-
-    .mini-bar-fill {
-      height: 100%;
-    }
-
-    .history-side {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
-      color: var(--ink-faint);
-      text-align: right;
-      width: 56px;
-      flex-shrink: 0;
-    }
-
-    /* ---------- Profile ---------- */
-    .preset-manage-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 9px 0;
-      border-bottom: 1px solid var(--line);
-      font-size: 0.82rem;
-    }
-
-    .preset-manage-row:last-child {
-      border-bottom: none;
-    }
-
-    .motto {
-      text-align: center;
-      font-family: 'Bebas Neue', sans-serif;
-      letter-spacing: 0.06em;
-      color: var(--ink-faint);
-      font-size: 0.95rem;
-      padding: 18px 10px 4px;
-      opacity: 0.6;
-    }
-
-    /* ---------- Bottom Nav ---------- */
-    .bottom-nav {
-      position: fixed;
-      bottom: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 100%;
-      max-width: 480px;
-      background: var(--bg-elevated);
-      border-top: 1px solid var(--line);
-      display: flex;
-      padding-bottom: var(--safe-bottom);
-      z-index: 10;
-    }
-
-    .nav-btn {
-      flex: 1;
-      background: transparent;
-      border: none;
-      color: var(--ink-faint);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
-      padding: 10px 4px 8px;
-      border-radius: 0;
-      font-size: 0.62rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      font-weight: 600;
-    }
-
-    .nav-btn svg {
-      width: 20px;
-      height: 20px;
-      stroke: var(--ink-faint);
-      fill: none;
-      stroke-width: 1.8;
-    }
-
-    .nav-btn.active {
-      color: var(--amber);
-    }
-
-    .nav-btn.active svg {
-      stroke: var(--amber);
-    }
-
-    .nav-btn:active {
-      transform: none;
-      opacity: 0.7;
-    }
-
-    /* Loading */
-    .loading-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--bg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      gap: 10px;
-      z-index: 100;
-    }
-
-    .loading-screen .brand-name {
-      font-size: 2.4rem;
-    }
-
-    .loading-dots {
-      display: flex;
-      gap: 5px;
-    }
-
-    .loading-dots span {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--amber);
-      opacity: 0.3;
-      animation: pulse 1s infinite ease-in-out;
-    }
-
-    .loading-dots span:nth-child(2) {
-      animation-delay: 0.15s;
-    }
-
-    .loading-dots span:nth-child(3) {
-      animation-delay: 0.3s;
-    }
-
-    @keyframes pulse {
-
-      0%,
-      100% {
-        opacity: 0.25;
-      }
-
-      50% {
-        opacity: 1;
-      }
-    }
-
-    .save-toast {
-      position: fixed;
-      left: 50%;
-      transform: translateX(-50%);
-      bottom: calc(80px + var(--safe-bottom));
-      background: var(--card-2);
-      border: 1px solid var(--line);
-      color: var(--ink);
-      padding: 8px 16px;
-      border-radius: 20px;
-      font-size: 0.78rem;
-      z-index: 20;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-    }
-
-    .save-toast.show {
-      opacity: 1;
-    }
-
-    /* ---------- Auth screen ---------- */
-    .auth-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--bg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 90;
-      padding: 24px;
-    }
-
-    .auth-card {
-      width: 100%;
-      max-width: 340px;
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 24px;
-    }
-
-    .auth-card .brand-name {
-      font-size: 2rem;
-      text-align: center;
-      margin-bottom: 2px;
-    }
-
-    .auth-sub {
-      text-align: center;
-      color: var(--ink-faint);
-      font-size: 0.78rem;
-      margin-bottom: 20px;
-    }
-
-    .auth-card input {
-      width: 100%;
-      margin-bottom: 10px;
-    }
-
-    .auth-error {
-      color: var(--ember);
-      font-size: 0.78rem;
-      margin: 6px 0 4px;
-      min-height: 1em;
-    }
-
-    .auth-toggle {
-      text-align: center;
-      margin-top: 14px;
-      font-size: 0.78rem;
-      color: var(--ink-faint);
-    }
-
-    .auth-toggle a {
-      color: var(--amber);
-      cursor: pointer;
-      text-decoration: none;
-      font-weight: 600;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png" type="image/png">
+<title>The Ledger — Training Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-
 <body>
 
-  <div class="loading-screen" id="loading-screen">
-    <div class="brand-name">THE LEDGER</div>
-    <div class="loading-dots"><span></span><span></span><span></span></div>
+<div class="loading-screen" id="loading-screen">
+  <div class="brand-name">THE LEDGER</div>
+  <div class="loading-dots"><span></span><span></span><span></span></div>
+</div>
+
+<div class="app" id="app" style="visibility:hidden;">
+
+  <div class="auth-screen" id="auth-screen" style="display:none;">
+    <div class="auth-card">
+      <div class="brand-name">THE LEDGER</div>
+      <div class="auth-sub" id="auth-mode-label">Sign in to sync your log</div>
+      <input type="email" id="auth-email" placeholder="Email" autocomplete="email">
+      <input type="password" id="auth-password" placeholder="Password" autocomplete="current-password">
+      <div class="auth-error" id="auth-error"></div>
+      <button class="block" id="auth-submit-btn">Sign in</button>
+      <div class="auth-toggle">
+        <span id="auth-toggle-text">New here? </span><a id="auth-toggle-link">Create an account</a>
+      </div>
+    </div>
   </div>
 
-  <div class="app" id="app" style="visibility:hidden;">
-
-    <div class="auth-screen" id="auth-screen" style="display:none;">
-      <div class="auth-card">
-        <div class="brand-name">THE LEDGER</div>
-        <div class="auth-sub" id="auth-mode-label">Sign in to sync your log</div>
-        <input type="email" id="auth-email" placeholder="Email" autocomplete="email">
-        <input type="password" id="auth-password" placeholder="Password" autocomplete="current-password">
-        <div class="auth-error" id="auth-error"></div>
-        <button class="block" id="auth-submit-btn">Sign in</button>
-        <div class="auth-toggle">
-          <span id="auth-toggle-text">New here? </span><a id="auth-toggle-link">Create an account</a>
-        </div>
-      </div>
+  <div class="topbar">
+    <div>
+      <div class="brand-name" id="header-brand">THE LEDGER</div>
+      <div class="brand-sub" id="header-greeting">Training Log</div>
+      <div class="date-line" id="current-date"></div>
     </div>
-
-    <div class="topbar">
-      <div>
-        <div class="brand-name" id="header-brand">THE LEDGER</div>
-        <div class="brand-sub" id="header-greeting">Training Log</div>
-        <div class="date-line" id="current-date"></div>
-      </div>
-      <div class="streak-badge">
-        <div class="streak-num" id="streak-num">0</div>
-        <div class="streak-label">Day streak</div>
-      </div>
+    <div class="streak-badge">
+      <div class="streak-num" id="streak-num">0</div>
+      <div class="streak-label">Day streak</div>
     </div>
+  </div>
 
-    <div class="content">
+  <div class="content">
 
-      <!-- TODAY -->
-      <section class="panel active" id="panel-today">
+    <!-- TODAY -->
+    <section class="panel active" id="panel-today">
 
-        <div class="card">
-          <div class="card-title">
-            Today
-            <select id="day-mode" class="target-select">
-              <option value="nonCollege">Non-College Day</option>
-              <option value="college">College Day</option>
-            </select>
-          </div>
-          <div style="margin-top:14px;">
-            <div class="stat-row"><span class="label">Calories</span><span class="value" id="cal-text">0 / 0 kcal</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill amber" id="cal-bar"></div>
-            </div>
-            <div class="stat-row"><span class="label">Protein</span><span class="value" id="protein-text">0 / 0 g</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill sage" id="protein-bar"></div>
-            </div>
-          </div>
+      <div class="card">
+        <div class="card-title">
+          Today
+          <select id="day-mode" class="target-select">
+            <option value="nonCollege">Non-College Day</option>
+            <option value="college">College Day</option>
+          </select>
         </div>
-
-        <div class="card">
-          <span class="eyebrow">Quick tap staples</span>
-          <div class="chip-row" id="preset-chips"></div>
-          <div class="field-row">
-            <input type="text" id="food-name" placeholder="Item name">
-          </div>
-          <div class="field-row">
-            <input type="number" id="food-cal" placeholder="kcal">
-            <input type="number" id="food-protein" placeholder="Protein g">
-            <button id="add-food-btn">Add</button>
-          </div>
-          <div id="food-list" style="margin-top:6px;"></div>
+        <div style="margin-top:14px;">
+          <div class="stat-row"><span class="label">Calories</span><span class="value" id="cal-text">0 / 0 kcal</span></div>
+          <div class="bar-track"><div class="bar-fill amber" id="cal-bar"></div></div>
+          <div class="stat-row"><span class="label">Protein</span><span class="value" id="protein-text">0 / 0 g</span></div>
+          <div class="bar-track"><div class="bar-fill sage" id="protein-bar"></div></div>
         </div>
+      </div>
 
-        <div class="card">
-          <span class="eyebrow">Morning check-in</span>
-          <div class="grid-2">
-            <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
-            <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
-          </div>
-          <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
-          <p class="empty-state" id="checkin-summary" style="display:none;"></p>
+      <div class="card">
+        <span class="eyebrow">Quick tap staples</span>
+        <div class="chip-row" id="preset-chips"></div>
+        <div class="field-row">
+          <input type="text" id="food-name" placeholder="Item name">
         </div>
-
-      </section>
-
-      <!-- TRAIN -->
-      <section class="panel" id="panel-train">
-        <div class="card">
-          <span class="eyebrow">Log training &amp; cardio</span>
-          <div class="field-row">
-            <input type="text" id="workout-name" placeholder="Exercise / Run">
-          </div>
-          <div class="field-row">
-            <input type="text" id="workout-details" placeholder="Sets x reps / time / pace">
-            <button id="add-workout-btn">Log</button>
-          </div>
-          <div id="workout-list" style="margin-top:6px;"></div>
+        <div class="field-row">
+          <input type="number" id="food-cal" placeholder="kcal">
+          <input type="number" id="food-protein" placeholder="Protein g">
+          <button id="add-food-btn">Add</button>
         </div>
-      </section>
+        <div id="food-list" style="margin-top:6px;"></div>
+      </div>
 
-      <!-- HISTORY -->
-      <section class="panel" id="panel-history">
-        <div class="card">
-          <span class="eyebrow">Last 14 logged days</span>
-          <div id="history-list">
-            <p class="empty-state">Loading history…</p>
-          </div>
+      <div class="card">
+        <span class="eyebrow">Morning check-in</span>
+        <div class="grid-2">
+          <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
+          <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
         </div>
-      </section>
+        <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
+        <p class="empty-state" id="checkin-summary" style="display:none;"></p>
+      </div>
 
-      <!-- PROFILE -->
-      <section class="panel" id="panel-profile">
-        <div class="card">
-          <span class="eyebrow">Your name</span>
-          <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
+    </section>
+
+    <!-- TRAIN -->
+    <section class="panel" id="panel-train">
+      <div class="card">
+        <span class="eyebrow">Log training &amp; cardio</span>
+        <div class="field-row">
+          <input type="text" id="workout-name" placeholder="Exercise / Run">
         </div>
+        <div class="field-row">
+          <input type="text" id="workout-details" placeholder="Sets x reps / time / pace">
+          <button id="add-workout-btn">Log</button>
+        </div>
+        <div id="workout-list" style="margin-top:6px;"></div>
+      </div>
+    </section>
 
-        <div class="card">
-          <span class="eyebrow">Daily targets</span>
-          <div class="grid-2" style="margin-bottom:8px;">
-            <div>
-              <label class="empty-state"
-                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Non-college kcal</label>
-              <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
-            </div>
-            <div>
-              <label class="empty-state"
-                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">College kcal</label>
-              <input type="number" id="target-college" style="width:100%;margin-top:4px;">
-            </div>
+    <!-- HISTORY -->
+    <section class="panel" id="panel-history">
+      <div class="card">
+        <span class="eyebrow">Last 14 logged days — tap a day for details</span>
+        <div id="history-list"><p class="empty-state">Loading history…</p></div>
+      </div>
+    </section>
+
+    <!-- PROFILE -->
+    <section class="panel" id="panel-profile">
+      <div class="card">
+        <span class="eyebrow">Your name</span>
+        <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
+      </div>
+
+      <div class="card">
+        <span class="eyebrow">Daily targets</span>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div>
+            <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Non-college kcal</label>
+            <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
           </div>
           <div>
-            <label class="empty-state"
-              style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Protein g</label>
-            <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
-          </div>
-          <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
-        </div>
-
-        <div class="card">
-          <span class="eyebrow">Manage quick-tap staples</span>
-          <div id="preset-manage-list"></div>
-          <div class="field-row" style="margin-top:10px;">
-            <input type="text" id="new-preset-name" placeholder="Name">
-          </div>
-          <div class="field-row">
-            <input type="number" id="new-preset-cal" placeholder="kcal">
-            <input type="number" id="new-preset-protein" placeholder="Protein g">
-            <button id="add-preset-btn">Add</button>
+            <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">College kcal</label>
+            <input type="number" id="target-college" style="width:100%;margin-top:4px;">
           </div>
         </div>
-
-        <div class="card">
-          <span class="eyebrow">Backup your data</span>
-          <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
-            Your log lives only in this browser. Export it regularly and save the file somewhere safe — Drive, email to
-            yourself, anywhere off this device.
-          </p>
-          <button class="block" id="export-btn">Export backup (.json)</button>
-          <input type="file" id="import-file" accept="application/json" style="display:none;">
-          <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
-          <p class="empty-state" id="backup-status" style="display:none;"></p>
-          <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
+        <div>
+          <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Protein g</label>
+          <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
         </div>
+        <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
+      </div>
 
-        <div class="motto">"Be a man, be the exception."</div>
-      </section>
+      <div class="card">
+        <span class="eyebrow">Manage quick-tap staples</span>
+        <div id="preset-manage-list"></div>
+        <div class="field-row" style="margin-top:10px;">
+          <input type="text" id="new-preset-name" placeholder="Name">
+        </div>
+        <div class="field-row">
+          <input type="number" id="new-preset-cal" placeholder="kcal">
+          <input type="number" id="new-preset-protein" placeholder="Protein g">
+          <button id="add-preset-btn">Add</button>
+        </div>
+      </div>
 
-    </div>
+      <div class="card">
+        <span class="eyebrow">Backup your data</span>
+        <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
+          Your log syncs to your account. Export it occasionally and save the file somewhere safe — Drive, email to yourself, anywhere off this device.
+        </p>
+        <button class="block" id="export-btn">Export backup (.json)</button>
+        <input type="file" id="import-file" accept="application/json" style="display:none;">
+        <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
+        <p class="empty-state" id="backup-status" style="display:none;"></p>
+        <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
+      </div>
 
-    <nav class="bottom-nav">
-      <button class="nav-btn active" data-tab="today">
-        <svg viewBox="0 0 24 24">
-          <path d="M13 2 L4 14 h6 l-1 8 9-12 h-6 z" stroke-linejoin="round" stroke-linecap="round" />
-        </svg>
-        Today
-      </button>
-      <button class="nav-btn" data-tab="train">
-        <svg viewBox="0 0 24 24">
-          <path d="M6.5 6.5 17.5 17.5 M4 4l3 3M20 20l-3-3M2 9l3-3 3 3-3 3zM16 16l3-3 3 3-3 3z" stroke-linecap="round"
-            stroke-linejoin="round" />
-        </svg>
-        Train
-      </button>
-      <button class="nav-btn" data-tab="history">
-        <svg viewBox="0 0 24 24">
-          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        History
-      </button>
-      <button class="nav-btn" data-tab="profile">
-        <svg viewBox="0 0 24 24">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" stroke-linecap="round" />
-        </svg>
-        Profile
-      </button>
-    </nav>
+      <div class="motto">"Be a man, be the exception."</div>
+    </section>
 
   </div>
 
-  <div class="save-toast" id="save-toast">Saved</div>
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="today">
+      <svg viewBox="0 0 24 24"><path d="M13 2 L4 14 h6 l-1 8 9-12 h-6 z" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      Today
+    </button>
+    <button class="nav-btn" data-tab="train">
+      <svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5 M4 4l3 3M20 20l-3-3M2 9l3-3 3 3-3 3zM16 16l3-3 3 3-3 3z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Train
+    </button>
+    <button class="nav-btn" data-tab="history">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      History
+    </button>
+    <button class="nav-btn" data-tab="profile">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" stroke-linecap="round"/></svg>
+      Profile
+    </button>
+  </nav>
 
-  <script>
-    (function () {
-      "use strict";
+</div>
 
-      // ---------- Supabase config ----------
-      // Fill these in with your Project URL and anon public key from
-      // Supabase > Project Settings > API.
-      const SUPABASE_URL = 'https://ozblgwzzsawzcygorxsx.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_ShkyIMjFlq_indUT_Vn4zA_qdKeIKD4';
+<!-- Day detail sheet (History tab drill-in) -->
+<div class="day-detail-overlay" id="day-detail-overlay">
+  <div class="day-detail-sheet">
+    <div class="day-detail-header">
+      <span id="day-detail-title">—</span>
+      <button class="day-detail-close" id="day-detail-close" aria-label="Close">✕</button>
+    </div>
+    <div class="day-detail-body" id="day-detail-body"></div>
+  </div>
+</div>
 
-      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-      let currentUser = null;
+<div class="save-toast" id="save-toast">Saved</div>
 
-
-      // ---------- Date helpers ----------
-      function fmtKey(d) {
-        const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      }
-      const today = new Date();
-      const todayKey = fmtKey(today);
-
-      // ---------- Defaults ----------
-      function defaultProfile() {
-        return {
-          name: 'Vivek',
-          calorieTargets: { nonCollege: 1900, college: 2150 },
-          proteinTarget: 120,
-          presets: [
-            { name: '5 Whole Eggs', cal: 350, protein: 30 },
-            { name: '50g Soya Chunks', cal: 170, protein: 26 },
-            { name: '30g Soya Chunks', cal: 102, protein: 15.6 },
-            { name: 'HP Milk (250ml)', cal: 170, protein: 12.5 },
-            { name: 'HP Milk (450ml)', cal: 306, protein: 22.5 },
-            { name: '1 Banana', cal: 105, protein: 1 },
-            { name: '50g Bhuna Chana', cal: 190, protein: 9.5 }
-          ],
-          loggedDates: []
-        };
-      }
-      function defaultDay() {
-        return { dayMode: 'nonCollege', foods: [], workouts: [], weight: null, sleep: null };
-      }
-
-      // ---------- Storage layer ----------
-      async function storageGet(key) {
-        try {
-          const { data, error } = await sb
-            .from('ledger_kv')
-            .select('value')
-            .eq('user_id', currentUser.id)
-            .eq('key', key)
-            .maybeSingle();
-          if (error) throw error;
-          return data ? data.value : null;
-        } catch (e) {
-          console.error('Storage read failed', key, e);
-          return null;
-        }
-      }
-      async function storageSet(key, obj) {
-        try {
-          const { error } = await sb
-            .from('ledger_kv')
-            .upsert({ user_id: currentUser.id, key, value: obj, updated_at: new Date().toISOString() }, { onConflict: 'user_id,key' });
-          if (error) throw error;
-          return true;
-        } catch (e) {
-          console.error('Storage save failed', key, e);
-          showBackupStatus('Sync failed — check your connection.', true);
-          return false;
-        }
-      }
-
-      // ---------- App state ----------
-      let profile = null;
-      let day = null;
-
-      function toast(msg) {
-        const el = document.getElementById('save-toast');
-        el.textContent = msg || 'Saved';
-        el.classList.add('show');
-        clearTimeout(toast._t);
-        toast._t = setTimeout(() => el.classList.remove('show'), 1200);
-      }
-
-      async function persistDay() {
-        if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null) {
-          if (!profile.loggedDates.includes(todayKey)) {
-            profile.loggedDates.push(todayKey);
-            profile.loggedDates.sort();
-            await storageSet('profile', profile);
-          }
-        }
-        await storageSet('day:' + todayKey, day);
-      }
-
-      function computeStreak(loggedDates) {
-        if (!loggedDates || !loggedDates.length) return 0;
-        const set = new Set(loggedDates);
-        let cursor = new Date();
-        let key = fmtKey(cursor);
-        if (!set.has(key)) {
-          cursor.setDate(cursor.getDate() - 1);
-          key = fmtKey(cursor);
-          if (!set.has(key)) return 0;
-        }
-        let streak = 0;
-        while (set.has(fmtKey(cursor))) {
-          streak++;
-          cursor.setDate(cursor.getDate() - 1);
-        }
-        return streak;
-      }
-
-      // ---------- Rendering: Today ----------
-      function currentCalorieTarget() {
-        return day.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
-      }
-
-      function renderPresets() {
-        const wrap = document.getElementById('preset-chips');
-        wrap.innerHTML = '';
-        profile.presets.forEach((p, idx) => {
-          const chip = document.createElement('button');
-          chip.className = 'chip';
-          chip.type = 'button';
-          chip.textContent = `${p.name} (${p.cal}k/${p.protein}p)`;
-          chip.addEventListener('click', () => addFoodEntry(p.name, p.cal, p.protein));
-          wrap.appendChild(chip);
-        });
-      }
-
-      function renderToday() {
-        document.getElementById('day-mode').value = day.dayMode;
-
-        const totalCal = day.foods.reduce((s, f) => s + f.cal, 0);
-        const totalProtein = day.foods.reduce((s, f) => s + f.protein, 0);
-        const calTarget = currentCalorieTarget();
-        const proteinTarget = profile.proteinTarget;
-
-        const calOver = totalCal > calTarget;
-        const proteinOver = totalProtein > proteinTarget;
-
-        const calTextEl = document.getElementById('cal-text');
-        const proteinTextEl = document.getElementById('protein-text');
-        calTextEl.textContent = calOver
-          ? `${Math.round(totalCal)} / ${calTarget} kcal (+${Math.round(totalCal - calTarget)})`
-          : `${Math.round(totalCal)} / ${calTarget} kcal`;
-        proteinTextEl.textContent = proteinOver
-          ? `${Math.round(totalProtein * 10) / 10} / ${proteinTarget} g (+${Math.round((totalProtein - proteinTarget) * 10) / 10})`
-          : `${Math.round(totalProtein * 10) / 10} / ${proteinTarget} g`;
-        calTextEl.classList.toggle('over', calOver);
-        proteinTextEl.classList.toggle('over', proteinOver);
-
-        const calBarEl = document.getElementById('cal-bar');
-        const proteinBarEl = document.getElementById('protein-bar');
-        calBarEl.style.width = Math.min((totalCal / calTarget) * 100, 100) + '%';
-        proteinBarEl.style.width = Math.min((totalProtein / proteinTarget) * 100, 100) + '%';
-        calBarEl.classList.toggle('over', calOver);
-        proteinBarEl.classList.toggle('over', proteinOver);
-
-        const foodListEl = document.getElementById('food-list');
-        foodListEl.innerHTML = '';
-        if (!day.foods.length) {
-          foodListEl.innerHTML = '<p class="empty-state">No meals logged yet. Tap a staple or add one.</p>';
-        } else {
-          day.foods.forEach(f => {
-            const row = document.createElement('div');
-            row.className = 'entry';
-            row.innerHTML = `<span class="name">${escapeHtml(f.name)}</span>
-          <span class="meta">${f.cal}k / ${f.protein}p</span>
-          <button class="del-x" data-id="${f.id}" aria-label="Delete">✕</button>`;
-            row.querySelector('.del-x').addEventListener('click', () => deleteFood(f.id));
-            foodListEl.appendChild(row);
-          });
-        }
-
-        // checkin summary
-        const summaryEl = document.getElementById('checkin-summary');
-        if (day.weight != null || day.sleep != null) {
-          let parts = [];
-          if (day.weight != null) parts.push(`${day.weight} kg`);
-          if (day.sleep != null) parts.push(`${day.sleep} hrs sleep`);
-          summaryEl.textContent = 'Logged: ' + parts.join(' · ');
-          summaryEl.style.display = 'block';
-        } else {
-          summaryEl.style.display = 'none';
-        }
-      }
-
-      function renderTrain() {
-        const el = document.getElementById('workout-list');
-        el.innerHTML = '';
-        if (!day.workouts.length) {
-          el.innerHTML = '<p class="empty-state">No training logged yet today.</p>';
-          return;
-        }
-        day.workouts.forEach(w => {
-          const row = document.createElement('div');
-          row.className = 'entry';
-          row.innerHTML = `<span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span>
-        <button class="del-x" data-id="${w.id}" aria-label="Delete">✕</button>`;
-          row.querySelector('.del-x').addEventListener('click', () => deleteWorkout(w.id));
-          el.appendChild(row);
-        });
-      }
-
-      function renderHeader() {
-        document.getElementById('current-date').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
-        document.getElementById('header-greeting').textContent = profile.name ? `${profile.name}'s Log` : 'Training Log';
-        document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
-      }
-
-      function escapeHtml(str) {
-        const d = document.createElement('div');
-        d.textContent = str;
-        return d.innerHTML;
-      }
-
-      // ---------- Actions: Food ----------
-      function addFoodEntry(name, cal, protein) {
-        day.foods.push({ id: Date.now() + Math.random(), name, cal, protein });
-        renderToday();
-        persistDay();
-        toast('Logged');
-      }
-
-      function deleteFood(id) {
-        day.foods = day.foods.filter(f => f.id !== id);
-        renderToday();
-        persistDay();
-      }
-
-      function deleteWorkout(id) {
-        day.workouts = day.workouts.filter(w => w.id !== id);
-        renderTrain();
-        persistDay();
-      }
-
-      // ---------- History ----------
-      async function renderHistory() {
-        const el = document.getElementById('history-list');
-        const dates = [...profile.loggedDates].sort().reverse().slice(0, 14);
-        if (!dates.length) {
-          el.innerHTML = '<p class="empty-state">Nothing logged yet. Your history starts today.</p>';
-          return;
-        }
-        el.innerHTML = '<p class="empty-state">Loading history…</p>';
-        const rows = await Promise.all(dates.map(async dk => {
-          const d = dk === todayKey ? day : (await storageGet('day:' + dk)) || defaultDay();
-          const cal = d.foods.reduce((s, f) => s + f.cal, 0);
-          const protein = d.foods.reduce((s, f) => s + f.protein, 0);
-          const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
-          return { dk, cal, protein, calTarget, weight: d.weight, workouts: d.workouts.length };
-        }));
-        el.innerHTML = '';
-        rows.forEach(r => {
-          const dObj = new Date(r.dk + 'T00:00:00');
-          const label = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-          const calPct = Math.min((r.cal / r.calTarget) * 100, 100);
-          const proteinPct = Math.min((r.protein / profile.proteinTarget) * 100, 100);
-          const row = document.createElement('div');
-          row.className = 'history-row';
-          row.innerHTML = `
-        <span class="history-date">${label}</span>
-        <span class="history-bars">
-          <span class="mini-bar-track"><span class="mini-bar-fill" style="width:${calPct}%;background:var(--amber);"></span></span>
-          <span class="mini-bar-track"><span class="mini-bar-fill" style="width:${proteinPct}%;background:var(--sage);"></span></span>
-        </span>
-        <span class="history-side">${r.weight != null ? r.weight + 'kg' : '—'}${r.workouts ? ' · ' + r.workouts + 'x' : ''}</span>`;
-          el.appendChild(row);
-        });
-      }
-
-      // ---------- Profile ----------
-      function renderProfile() {
-        document.getElementById('profile-name').value = profile.name || '';
-        document.getElementById('target-noncollege').value = profile.calorieTargets.nonCollege;
-        document.getElementById('target-college').value = profile.calorieTargets.college;
-        document.getElementById('target-protein').value = profile.proteinTarget;
-
-        const list = document.getElementById('preset-manage-list');
-        list.innerHTML = '';
-        if (!profile.presets.length) {
-          list.innerHTML = '<p class="empty-state">No staples saved.</p>';
-        } else {
-          profile.presets.forEach((p, idx) => {
-            const row = document.createElement('div');
-            row.className = 'preset-manage-row';
-            row.innerHTML = `<span>${escapeHtml(p.name)} <span style="color:var(--ink-faint);">(${p.cal}k/${p.protein}p)</span></span>
-          <button class="danger-ghost" data-idx="${idx}">Remove</button>`;
-            row.querySelector('button').addEventListener('click', () => removePreset(idx));
-            list.appendChild(row);
-          });
-        }
-      }
-
-      function removePreset(idx) {
-        profile.presets.splice(idx, 1);
-        storageSet('profile', profile);
-        renderProfile();
-        renderPresets();
-        toast('Removed');
-      }
-
-      // ---------- Backup / Restore ----------
-      async function collectAllData() {
-        const { data, error } = await sb
-          .from('ledger_kv')
-          .select('key, value')
-          .eq('user_id', currentUser.id);
-        if (error) { console.error(error); return {}; }
-        const out = {};
-        data.forEach(row => { out[row.key] = row.value; });
-        return out;
-      }
-
-      async function exportBackup() {
-        const data = await collectAllData();
-        const payload = { app: 'the-ledger', exportedAt: new Date().toISOString(), data };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `the-ledger-backup-${todayKey}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showBackupStatus('Backup downloaded.');
-      }
-
-      function showBackupStatus(msg, isError) {
-        const el = document.getElementById('backup-status');
-        el.textContent = msg;
-        el.style.color = isError ? 'var(--ember)' : 'var(--ink-faint)';
-        el.style.display = 'block';
-      }
-
-      async function importBackup(file) {
-        try {
-          const text = await file.text();
-          const parsed = JSON.parse(text);
-          const data = parsed && parsed.data ? parsed.data : parsed;
-          if (!data || typeof data !== 'object') throw new Error('bad format');
-          const rows = Object.keys(data)
-            .filter(key => key === 'profile' || key.startsWith('day:'))
-            .map(key => ({ user_id: currentUser.id, key, value: data[key], updated_at: new Date().toISOString() }));
-          const { error } = await sb.from('ledger_kv').upsert(rows, { onConflict: 'user_id,key' });
-          if (error) throw error;
-          showBackupStatus('Restored. Reloading…');
-          setTimeout(() => location.reload(), 700);
-        } catch (e) {
-          console.error(e);
-          showBackupStatus('That file could not be read as a valid backup.', true);
-        }
-      }
-
-      // ---------- Tabs ----------
-      function switchTab(tab) {
-        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-        document.getElementById('panel-' + tab).classList.add('active');
-        document.querySelector(`.nav-btn[data-tab="${tab}"]`).classList.add('active');
-        if (tab === 'history') renderHistory();
-      }
-
-      // ---------- App bootstrap (runs once signed in) ----------
-      async function loadApp() {
-        profile = await storageGet('profile');
-        if (!profile) {
-          profile = defaultProfile();
-          await storageSet('profile', profile);
-        }
-        day = await storageGet('day:' + todayKey);
-        if (!day) {
-          day = defaultDay();
-        }
-
-        renderHeader();
-        renderPresets();
-        renderToday();
-        renderTrain();
-        renderProfile();
-
-        document.getElementById('loading-screen').style.display = 'none';
-        document.getElementById('app').style.visibility = 'visible';
-
-        // ----- Event wiring -----
-        document.getElementById('day-mode').addEventListener('change', e => {
-          day.dayMode = e.target.value;
-          renderToday();
-          persistDay();
-        });
-
-        document.getElementById('add-food-btn').addEventListener('click', () => {
-          const nameEl = document.getElementById('food-name');
-          const calEl = document.getElementById('food-cal');
-          const proteinEl = document.getElementById('food-protein');
-          const name = nameEl.value.trim() || 'Custom Item';
-          const cal = parseFloat(calEl.value) || 0;
-          const protein = parseFloat(proteinEl.value) || 0;
-          if (cal > 0 || protein > 0) {
-            addFoodEntry(name, cal, protein);
-            nameEl.value = ''; calEl.value = ''; proteinEl.value = '';
-          }
-        });
-
-        document.getElementById('add-workout-btn').addEventListener('click', () => {
-          const nameEl = document.getElementById('workout-name');
-          const detailsEl = document.getElementById('workout-details');
-          const name = nameEl.value.trim();
-          const details = detailsEl.value.trim();
-          if (name && details) {
-            day.workouts.push({ id: Date.now() + Math.random(), name, details });
-            renderTrain();
-            persistDay();
-            nameEl.value = ''; detailsEl.value = '';
-            toast('Logged');
-          }
-        });
-
-        document.getElementById('save-checkin-btn').addEventListener('click', () => {
-          const w = document.getElementById('morning-weight').value;
-          const s = document.getElementById('sleep-hours').value;
-          if (w) day.weight = parseFloat(w);
-          if (s) day.sleep = parseFloat(s);
-          renderToday();
-          persistDay();
-          toast('Check-in saved');
-        });
-
-        document.getElementById('save-targets-btn').addEventListener('click', () => {
-          profile.calorieTargets.nonCollege = parseInt(document.getElementById('target-noncollege').value, 10) || profile.calorieTargets.nonCollege;
-          profile.calorieTargets.college = parseInt(document.getElementById('target-college').value, 10) || profile.calorieTargets.college;
-          profile.proteinTarget = parseInt(document.getElementById('target-protein').value, 10) || profile.proteinTarget;
-          storageSet('profile', profile);
-          renderToday();
-          toast('Targets saved');
-        });
-
-        document.getElementById('profile-name').addEventListener('change', e => {
-          profile.name = e.target.value.trim() || 'You';
-          storageSet('profile', profile);
-          renderHeader();
-        });
-
-        document.getElementById('add-preset-btn').addEventListener('click', () => {
-          const nameEl = document.getElementById('new-preset-name');
-          const calEl = document.getElementById('new-preset-cal');
-          const proteinEl = document.getElementById('new-preset-protein');
-          const name = nameEl.value.trim();
-          const cal = parseFloat(calEl.value) || 0;
-          const protein = parseFloat(proteinEl.value) || 0;
-          if (name && (cal > 0 || protein > 0)) {
-            profile.presets.push({ name, cal, protein });
-            storageSet('profile', profile);
-            renderProfile();
-            renderPresets();
-            nameEl.value = ''; calEl.value = ''; proteinEl.value = '';
-            toast('Staple added');
-          }
-        });
-
-        document.getElementById('export-btn').addEventListener('click', exportBackup);
-        document.getElementById('import-btn').addEventListener('click', () => {
-          document.getElementById('import-file').click();
-        });
-        document.getElementById('import-file').addEventListener('change', e => {
-          const file = e.target.files[0];
-          if (file) importBackup(file);
-        });
-
-        document.getElementById('signout-btn').addEventListener('click', async () => {
-          await sb.auth.signOut();
-          location.reload();
-        });
-
-        document.querySelectorAll('.nav-btn').forEach(btn => {
-          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-        });
-      }
-
-      // ---------- Auth screen wiring ----------
-      let authMode = 'signin'; // 'signin' | 'signup'
-
-      function setAuthError(msg) {
-        document.getElementById('auth-error').textContent = msg || '';
-      }
-
-      function renderAuthMode() {
-        const label = document.getElementById('auth-mode-label');
-        const submitBtn = document.getElementById('auth-submit-btn');
-        const toggleText = document.getElementById('auth-toggle-text');
-        const toggleLink = document.getElementById('auth-toggle-link');
-        if (authMode === 'signin') {
-          label.textContent = 'Sign in to sync your log';
-          submitBtn.textContent = 'Sign in';
-          toggleText.textContent = 'New here? ';
-          toggleLink.textContent = 'Create an account';
-        } else {
-          label.textContent = 'Create your account';
-          submitBtn.textContent = 'Create account';
-          toggleText.textContent = 'Already have one? ';
-          toggleLink.textContent = 'Sign in';
-        }
-        setAuthError('');
-      }
-
-      async function handleAuthSubmit() {
-        const email = document.getElementById('auth-email').value.trim();
-        const password = document.getElementById('auth-password').value;
-        if (!email || !password) { setAuthError('Enter an email and password.'); return; }
-        setAuthError('');
-        const btn = document.getElementById('auth-submit-btn');
-        btn.disabled = true;
-        try {
-          if (authMode === 'signin') {
-            const { data, error } = await sb.auth.signInWithPassword({ email, password });
-            if (error) throw error;
-            currentUser = data.user;
-          } else {
-            const { data, error } = await sb.auth.signUp({ email, password });
-            if (error) throw error;
-            if (!data.session) {
-              setAuthError('Check your email to confirm, then sign in.');
-              btn.disabled = false;
-              return;
-            }
-            currentUser = data.user;
-          }
-          document.getElementById('auth-screen').style.display = 'none';
-          await loadApp();
-          document.getElementById('loading-screen').style.display = 'none';
-          document.getElementById('app').style.visibility = 'visible';
-        } catch (e) {
-          setAuthError(e.message || 'Something went wrong.');
-        } finally {
-          btn.disabled = false;
-        }
-      }
-
-      async function bootstrap() {
-        const { data: { session } } = await sb.auth.getSession();
-        document.getElementById('loading-screen').style.display = 'none';
-
-        if (session) {
-          currentUser = session.user;
-          await loadApp();
-          document.getElementById('app').style.visibility = 'visible';
-          return;
-        }
-
-        // No session: show auth screen
-        document.getElementById('app').style.visibility = 'visible';
-        document.getElementById('auth-screen').style.display = 'flex';
-        renderAuthMode();
-
-        document.getElementById('auth-toggle-link').addEventListener('click', () => {
-          authMode = authMode === 'signin' ? 'signup' : 'signin';
-          renderAuthMode();
-        });
-        document.getElementById('auth-submit-btn').addEventListener('click', handleAuthSubmit);
-        document.getElementById('auth-password').addEventListener('keydown', e => {
-          if (e.key === 'Enter') handleAuthSubmit();
-        });
-      }
-
-      bootstrap();
-    })();
-  </script>
+<script src="app.js"></script>
 </body>
-
 </html>
