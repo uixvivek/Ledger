@@ -65,7 +65,7 @@
       return true;
     } catch (e) {
       console.error('Storage save failed', key, e);
-      showBackupStatus('Sync failed  -  check your connection.', true);
+      showBackupStatus('Sync failed — check your connection.', true);
       return false;
     }
   }
@@ -251,16 +251,25 @@
     day.workouts.forEach(w => {
       const row = document.createElement('div');
       row.className = 'entry';
-      row.innerHTML = `<span class="name"><strong>${escapeHtml(w.name)}</strong>  -  ${escapeHtml(w.details)}</span>
+      row.innerHTML = `<span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span>
         <button class="del-x" data-id="${w.id}" aria-label="Delete">✕</button>`;
       row.querySelector('.del-x').addEventListener('click', () => deleteWorkout(w.id));
       el.appendChild(row);
     });
   }
 
+  function greetingForNow() {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good Morning';
+    if (h < 17) return 'Good Afternoon';
+    if (h < 21) return 'Good Evening';
+    return 'Good Night';
+  }
+
   function renderHeader() {
-    document.getElementById('current-date').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
-    document.getElementById('header-greeting').textContent = profile.name ? `${profile.name}'s Log` : 'Training Log';
+    const name = profile.name ? `, ${profile.name}` : '';
+    document.getElementById('header-greeting').textContent = `${greetingForNow()}${name}`;
+    document.getElementById('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
     document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
   }
 
@@ -323,7 +332,7 @@
           <span class="mini-bar-row"><span class="mini-bar-label">Cal</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${calPct}%;background:var(--amber);"></span></span></span>
           <span class="mini-bar-row"><span class="mini-bar-label">Pro</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${proteinPct}%;background:var(--sage);"></span></span></span>
         </span>
-        <span class="history-side">${r.weight != null ? r.weight + 'kg' : ' - '}${r.workouts ? ' · ' + r.workouts + 'x' : ''}<span class="history-chevron">›</span></span>`;
+        <span class="history-side">${r.weight != null ? r.weight + 'kg' : '—'}${r.workouts ? ' · ' + r.workouts + 'x' : ''}<span class="history-chevron">›</span></span>`;
       row.addEventListener('click', () => openDayDetail(r.dk));
       row.addEventListener('keydown', e => { if (e.key === 'Enter') openDayDetail(r.dk); });
       el.appendChild(row);
@@ -355,7 +364,7 @@
       : '<p class="empty-state">No meals logged.</p>';
 
     const workoutsHtml = d.workouts.length
-      ? d.workouts.map(w => `<div class="entry"><span class="name"><strong>${escapeHtml(w.name)}</strong>  -  ${escapeHtml(w.details)}</span></div>`).join('')
+      ? d.workouts.map(w => `<div class="entry"><span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span></div>`).join('')
       : '<p class="empty-state">No training logged.</p>';
 
     const checkinParts = [];

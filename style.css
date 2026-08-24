@@ -63,8 +63,14 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-elevated);
+}
+
+.topbar>div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .brand-name {
@@ -73,6 +79,17 @@ body {
   letter-spacing: 0.04em;
   line-height: 1;
   color: var(--ink);
+}
+
+.topbar .brand-name {
+  font-size: 1.55rem;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  overflow-wrap: break-word;
+}
+
+.streak-badge {
+  flex-shrink: 0;
 }
 
 .brand-sub {
