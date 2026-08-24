@@ -267,8 +267,8 @@
   }
 
   function renderHeader() {
-    const name = profile.name ? `, ${profile.name}` : '';
-    document.getElementById('header-greeting').textContent = `${greetingForNow()}${name}`;
+    document.getElementById('header-greeting-sub').textContent = greetingForNow();
+    document.getElementById('header-name').textContent = profile.name || 'You';
     document.getElementById('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
     document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
   }

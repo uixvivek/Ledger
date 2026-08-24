@@ -59,7 +59,7 @@ body {
 
 /* ---------- Header ---------- */
 .topbar {
-  padding: calc(18px + var(--safe-top)) 18px 14px;
+  padding: calc(16px + var(--safe-top)) 18px 14px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -73,6 +73,14 @@ body {
   min-width: 0;
 }
 
+.greeting-line {
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 3px;
+}
+
 .brand-name {
   font-family: 'Bebas Neue', sans-serif;
   font-size: 1.9rem;
@@ -82,30 +90,12 @@ body {
 }
 
 .topbar .brand-name {
-  font-size: 1.55rem;
-  line-height: 1.15;
-  letter-spacing: 0.02em;
+  font-size: 1.85rem;
   overflow-wrap: break-word;
 }
 
 .streak-badge {
   flex-shrink: 0;
-}
-
-.brand-sub {
-  font-size: 0.72rem;
-  color: var(--ink-faint);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-top: 4px;
-}
-
-.date-line {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
-  color: var(--ink-dim);
-  margin-top: 6px;
-  letter-spacing: 0.03em;
 }
 
 .streak-badge {
