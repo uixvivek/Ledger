@@ -175,6 +175,42 @@
     }
   }
 
+  // ---------- Nutrition stat display (shared by Today + History detail) ----------
+  let nutritionViewMode = 'remaining'; // 'remaining' | 'consumed'
+
+  function computeNutritionStat(kind, total, target) {
+    const over = total > target;
+    const diff = Math.abs(total - target);
+    const round1 = n => Math.round(n * 10) / 10;
+    const unit = kind === 'cal' ? 'kcal' : 'g';
+    const fmt = kind === 'cal' ? Math.round : round1;
+
+    let primaryText, primaryClass;
+    if (kind === 'cal') {
+      // Calories: going over is the thing to watch — keep the warning framing.
+      if (nutritionViewMode === 'remaining') {
+        primaryText = over ? `${fmt(diff)} ${unit} over` : `${fmt(diff)} ${unit} left`;
+      } else {
+        primaryText = over ? `${fmt(total)} ${unit} (+${fmt(diff)} over)` : `${fmt(total)} ${unit} consumed`;
+      }
+      primaryClass = over ? 'over' : '';
+    } else {
+      // Protein: exceeding target is a good outcome, not a warning.
+      if (nutritionViewMode === 'remaining') {
+        primaryText = over ? `+${fmt(diff)}${unit} over target` : `${fmt(diff)}${unit} left`;
+      } else {
+        primaryText = over ? `${fmt(total)}${unit} (+${fmt(diff)}${unit} over)` : `${fmt(total)}${unit} consumed`;
+      }
+      primaryClass = over ? 'protein-over' : '';
+    }
+
+    const caption = kind === 'cal'
+      ? `${Math.round(total)} / ${target} kcal`
+      : `${round1(total)} / ${target} g`;
+
+    return { primaryText, primaryClass, caption, over, barClass: kind === 'cal' ? (over ? 'over' : '') : (over ? 'protein-over' : '') };
+  }
+
   function renderToday() {
     document.getElementById('day-mode').value = day.dayMode;
 
@@ -183,26 +219,24 @@
     const calTarget = currentCalorieTarget();
     const proteinTarget = profile.proteinTarget;
 
-    const calOver = totalCal > calTarget;
-    const proteinOver = totalProtein > proteinTarget;
+    const calStat = computeNutritionStat('cal', totalCal, calTarget);
+    const proteinStat = computeNutritionStat('protein', totalProtein, proteinTarget);
 
     const calTextEl = document.getElementById('cal-text');
     const proteinTextEl = document.getElementById('protein-text');
-    calTextEl.textContent = calOver
-      ? `${Math.round(totalCal)} / ${calTarget} kcal (+${Math.round(totalCal - calTarget)})`
-      : `${Math.round(totalCal)} / ${calTarget} kcal`;
-    proteinTextEl.textContent = proteinOver
-      ? `${Math.round(totalProtein * 10) / 10} / ${proteinTarget} g (+${Math.round((totalProtein - proteinTarget) * 10) / 10})`
-      : `${Math.round(totalProtein * 10) / 10} / ${proteinTarget} g`;
-    calTextEl.classList.toggle('over', calOver);
-    proteinTextEl.classList.toggle('over', proteinOver);
+    calTextEl.textContent = calStat.primaryText;
+    proteinTextEl.textContent = proteinStat.primaryText;
+    calTextEl.className = 'value' + (calStat.primaryClass ? ' ' + calStat.primaryClass : '');
+    proteinTextEl.className = 'value' + (proteinStat.primaryClass ? ' ' + proteinStat.primaryClass : '');
+    document.getElementById('cal-caption').textContent = calStat.caption;
+    document.getElementById('protein-caption').textContent = proteinStat.caption;
 
     const calBarEl = document.getElementById('cal-bar');
     const proteinBarEl = document.getElementById('protein-bar');
     calBarEl.style.width = Math.min((totalCal / calTarget) * 100, 100) + '%';
     proteinBarEl.style.width = Math.min((totalProtein / proteinTarget) * 100, 100) + '%';
-    calBarEl.classList.toggle('over', calOver);
-    proteinBarEl.classList.toggle('over', proteinOver);
+    calBarEl.className = 'bar-fill amber' + (calStat.barClass ? ' ' + calStat.barClass : '');
+    proteinBarEl.className = 'bar-fill sage' + (proteinStat.barClass ? ' ' + proteinStat.barClass : '');
 
     const foodListEl = document.getElementById('food-list');
     foodListEl.innerHTML = '';
@@ -351,8 +385,8 @@
     const totalProtein = d.foods.reduce((s, f) => s + f.protein, 0);
     const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
     const proteinTarget = profile.proteinTarget;
-    const calOver = totalCal > calTarget;
-    const proteinOver = totalProtein > proteinTarget;
+    const calStat = computeNutritionStat('cal', totalCal, calTarget);
+    const proteinStat = computeNutritionStat('protein', totalProtein, proteinTarget);
 
     const foodsHtml = d.foods.length
       ? MEAL_ORDER.map(m => {
@@ -377,10 +411,12 @@
     document.getElementById('day-detail-body').innerHTML = `
       <div class="day-detail-section">
         <span class="eyebrow">Nutrition</span>
-        <div class="stat-row"><span class="label">Calories</span><span class="value${calOver ? ' over' : ''}">${Math.round(totalCal)} / ${calTarget} kcal${calOver ? ` (+${Math.round(totalCal - calTarget)})` : ''}</span></div>
-        <div class="bar-track"><div class="bar-fill amber${calOver ? ' over' : ''}" style="width:${Math.min((totalCal / calTarget) * 100, 100)}%;"></div></div>
-        <div class="stat-row"><span class="label">Protein</span><span class="value${proteinOver ? ' over' : ''}">${Math.round(totalProtein * 10) / 10} / ${proteinTarget} g${proteinOver ? ` (+${Math.round((totalProtein - proteinTarget) * 10) / 10})` : ''}</span></div>
-        <div class="bar-track"><div class="bar-fill sage${proteinOver ? ' over' : ''}" style="width:${Math.min((totalProtein / proteinTarget) * 100, 100)}%;"></div></div>
+        <div class="stat-row"><span class="label">Calories</span><span class="value${calStat.primaryClass ? ' ' + calStat.primaryClass : ''}">${calStat.primaryText}</span></div>
+        <div class="stat-caption">${calStat.caption}</div>
+        <div class="bar-track"><div class="bar-fill amber${calStat.barClass ? ' ' + calStat.barClass : ''}" style="width:${Math.min((totalCal / calTarget) * 100, 100)}%;"></div></div>
+        <div class="stat-row"><span class="label">Protein</span><span class="value${proteinStat.primaryClass ? ' ' + proteinStat.primaryClass : ''}">${proteinStat.primaryText}</span></div>
+        <div class="stat-caption">${proteinStat.caption}</div>
+        <div class="bar-track"><div class="bar-fill sage${proteinStat.barClass ? ' ' + proteinStat.barClass : ''}" style="width:${Math.min((totalProtein / proteinTarget) * 100, 100)}%;"></div></div>
       </div>
       <div class="day-detail-section">
         <span class="eyebrow">Meals</span>
@@ -526,6 +562,15 @@
     });
 
     // ----- Event wiring -----
+    document.getElementById('cal-stat-row').addEventListener('click', () => {
+      nutritionViewMode = nutritionViewMode === 'remaining' ? 'consumed' : 'remaining';
+      renderToday();
+    });
+    document.getElementById('protein-stat-row').addEventListener('click', () => {
+      nutritionViewMode = nutritionViewMode === 'remaining' ? 'consumed' : 'remaining';
+      renderToday();
+    });
+
     document.getElementById('day-mode').addEventListener('change', e => {
       day.dayMode = e.target.value;
       renderToday();

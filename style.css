@@ -240,6 +240,33 @@ body {
   color: var(--ember);
 }
 
+.bar-fill.protein-over {
+  background: linear-gradient(90deg, var(--sage), #c9f0cd) !important;
+}
+
+.stat-row .value.protein-over {
+  color: #c9f0cd;
+}
+
+.stat-row.tap-toggle {
+  cursor: pointer;
+}
+
+.toggle-hint {
+  display: inline-block;
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  opacity: 0.6;
+  margin-left: 2px;
+}
+
+.stat-caption {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  margin: -3px 0 6px;
+}
+
 /* ---------- Forms ---------- */
 .field-row {
   display: flex;
