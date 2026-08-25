@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.uixvivek.theledger",
+      "sha256_cert_fingerprints": [
+        "76:7F:B4:36:91:12:F5:63:A5:98:50:0A:89:A8:E3:00:92:5C:93:B2:B6:01:2A:81:D9:22:65:A2:A6:6F:49:55"
+      ]
+    }
+  }
+]
