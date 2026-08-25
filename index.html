@@ -247,6 +247,16 @@
   <div class="save-toast" id="save-toast">Saved</div>
 
   <script src="app.js"></script>
+  <script>
+    // Register the service worker for offline support (also required for the installed/TWA app).
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function (err) {
+          console.warn('Service worker registration failed:', err);
+        });
+      });
+    }
+  </script>
 </body>
 
 </html>
