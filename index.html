@@ -1,225 +1,310 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
-<meta name="theme-color" content="#14161a">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="icon" href="icon-192.png" type="image/png">
-<title>The Ledger - Training Log</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
+  <meta name="theme-color" content="#14161a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <title>The Ledger — Training Log</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
+
 <body>
 
-<div class="loading-screen" id="loading-screen">
-  <div class="brand-name">THE LEDGER</div>
-  <div class="loading-dots"><span></span><span></span><span></span></div>
-</div>
-
-<div class="app" id="app" style="visibility:hidden;">
-
-  <div class="auth-screen" id="auth-screen" style="display:none;">
-    <div class="auth-card">
-      <div class="brand-name">THE LEDGER</div>
-      <div class="auth-sub" id="auth-mode-label">Sign in to sync your log</div>
-      <input type="email" id="auth-email" placeholder="Email" autocomplete="email">
-      <input type="password" id="auth-password" placeholder="Password" autocomplete="current-password">
-      <div class="auth-error" id="auth-error"></div>
-      <button class="block" id="auth-submit-btn">Sign in</button>
-      <div class="auth-toggle">
-        <span id="auth-toggle-text">New here? </span><a id="auth-toggle-link">Create an account</a>
-      </div>
-    </div>
+  <div class="loading-screen" id="loading-screen">
+    <div class="brand-name">THE LEDGER</div>
+    <div class="loading-dots"><span></span><span></span><span></span></div>
   </div>
 
-  <div class="topbar">
-    <div>
-      <div class="greeting-line" id="header-greeting-sub">Good Morning</div>
-      <div class="brand-name" id="header-name">You</div>
+  <div class="app" id="app" style="visibility:hidden;">
+
+    <div class="auth-screen" id="auth-screen" style="display:none;">
+      <div class="auth-card">
+        <div class="brand-name">THE LEDGER</div>
+        <div class="auth-sub" id="auth-mode-label">Sign in to sync your log</div>
+        <input type="email" id="auth-email" placeholder="Email" autocomplete="email">
+        <input type="password" id="auth-password" placeholder="Password" autocomplete="current-password">
+        <div class="auth-error" id="auth-error"></div>
+        <button class="block" id="auth-submit-btn">Sign in</button>
+        <div class="auth-toggle">
+          <span id="auth-toggle-text">New here? </span><a id="auth-toggle-link">Create an account</a>
+        </div>
+      </div>
     </div>
-    <div class="streak-badge">
-      <div class="streak-num" id="streak-num">0</div>
-      <div class="streak-label">Day streak</div>
+
+    <div class="topbar">
+      <div>
+        <div class="greeting-line" id="header-greeting-sub">Good Morning</div>
+        <div class="brand-name" id="header-name">You</div>
+      </div>
+      <div class="streak-badge">
+        <div class="streak-num" id="streak-num">0</div>
+        <div class="streak-label">Day streak</div>
+      </div>
     </div>
-  </div>
 
-  <div class="content">
+    <div class="content">
 
-    <!-- TODAY -->
-    <section class="panel active" id="panel-today">
+      <!-- TODAY -->
+      <section class="panel active" id="panel-today">
 
-      <div class="card">
-        <div class="card-title">
-          <span id="today-date-label">Today</span>
-          <select id="day-mode" class="target-select">
-            <option value="nonCollege">Non-College Day</option>
-            <option value="college">College Day</option>
-          </select>
-        </div>
-        <div style="margin-top:14px;">
-          <div class="stat-row tap-toggle" id="cal-stat-row"><span class="label">Calories <span class="toggle-hint">⇄</span></span><span class="value" id="cal-text">0 kcal left</span></div>
-          <div class="stat-caption" id="cal-caption">0 / 0 kcal</div>
-          <div class="bar-track"><div class="bar-fill amber" id="cal-bar"></div></div>
-          <div class="stat-row tap-toggle" id="protein-stat-row"><span class="label">Protein <span class="toggle-hint">⇄</span></span><span class="value" id="protein-text">0 g left</span></div>
-          <div class="stat-caption" id="protein-caption">0 / 0 g</div>
-          <div class="bar-track"><div class="bar-fill sage" id="protein-bar"></div></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <span class="eyebrow">Logging as</span>
-        <div class="meal-pill-row" id="meal-pill-row">
-          <button class="meal-pill" data-meal="breakfast">Breakfast</button>
-          <button class="meal-pill" data-meal="lunch">Lunch</button>
-          <button class="meal-pill" data-meal="dinner">Dinner</button>
-          <button class="meal-pill" data-meal="snacks">Snacks</button>
-        </div>
-        <span class="eyebrow" style="margin-top:14px;">Quick tap staples</span>
-        <div class="chip-row" id="preset-chips"></div>
-        <div class="field-row">
-          <input type="text" id="food-name" placeholder="Item name">
-        </div>
-        <div class="field-row">
-          <input type="number" id="food-cal" placeholder="kcal">
-          <input type="number" id="food-protein" placeholder="Protein g">
-          <button id="add-food-btn">Add</button>
-        </div>
-        <div id="food-list" style="margin-top:6px;"></div>
-      </div>
-
-      <div class="card">
-        <span class="eyebrow">Morning check-in</span>
-        <div class="grid-2">
-          <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
-          <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
-        </div>
-        <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
-        <p class="empty-state" id="checkin-summary" style="display:none;"></p>
-      </div>
-
-    </section>
-
-    <!-- TRAIN -->
-    <section class="panel" id="panel-train">
-      <div class="card">
-        <span class="eyebrow">Log training &amp; cardio</span>
-        <div class="field-row">
-          <input type="text" id="workout-name" placeholder="Exercise / Run">
-        </div>
-        <div class="field-row">
-          <input type="text" id="workout-details" placeholder="Sets x reps / time / pace">
-          <button id="add-workout-btn">Log</button>
-        </div>
-        <div id="workout-list" style="margin-top:6px;"></div>
-      </div>
-    </section>
-
-    <!-- HISTORY -->
-    <section class="panel" id="panel-history">
-      <div class="card">
-        <span class="eyebrow">Last 14 logged days - tap a day for details</span>
-        <div id="history-list"><p class="empty-state">Loading history…</p></div>
-      </div>
-    </section>
-
-    <!-- PROFILE -->
-    <section class="panel" id="panel-profile">
-      <div class="card">
-        <span class="eyebrow">Your name</span>
-        <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
-      </div>
-
-      <div class="card">
-        <span class="eyebrow">Daily targets</span>
-        <div class="grid-2" style="margin-bottom:8px;">
-          <div>
-            <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Non-college kcal</label>
-            <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
+        <div class="card">
+          <div class="card-title">
+            <span id="today-date-label">Today</span>
+            <select id="day-mode" class="target-select">
+              <option value="nonCollege">Non-College Day</option>
+              <option value="college">College Day</option>
+            </select>
           </div>
-          <div>
-            <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">College kcal</label>
-            <input type="number" id="target-college" style="width:100%;margin-top:4px;">
+          <div style="margin-top:14px;">
+            <div class="stat-row tap-toggle" id="cal-stat-row"><span class="label">Calories <span
+                  class="toggle-hint">⇄</span></span><span class="value" id="cal-text">0 kcal left</span></div>
+            <div class="stat-caption" id="cal-caption">0 / 0 kcal</div>
+            <div class="bar-track">
+              <div class="bar-fill amber" id="cal-bar"></div>
+            </div>
+            <div class="stat-row tap-toggle" id="protein-stat-row"><span class="label">Protein <span
+                  class="toggle-hint">⇄</span></span><span class="value" id="protein-text">0 g left</span></div>
+            <div class="stat-caption" id="protein-caption">0 / 0 g</div>
+            <div class="bar-track">
+              <div class="bar-fill sage" id="protein-bar"></div>
+            </div>
           </div>
         </div>
-        <div>
-          <label class="empty-state" style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Protein g</label>
-          <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
+
+        <div class="card">
+          <span class="eyebrow">Logging as</span>
+          <div class="meal-pill-row" id="meal-pill-row">
+            <button class="meal-pill" data-meal="breakfast">Breakfast</button>
+            <button class="meal-pill" data-meal="lunch">Lunch</button>
+            <button class="meal-pill" data-meal="dinner">Dinner</button>
+            <button class="meal-pill" data-meal="snacks">Snacks</button>
+          </div>
+
+          <div class="recent-foods-section" id="recent-foods-section" style="display:none;">
+            <span class="eyebrow" style="margin-top:14px;">Recent</span>
+            <div class="recent-foods-list" id="recent-foods-list"></div>
+          </div>
+
+          <div class="food-search-wrap">
+            <svg class="food-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="food-search" list="food-suggestions" placeholder="Search or add a food…">
+          </div>
+          <datalist id="food-suggestions"></datalist>
+
+          <div class="teach-panel" id="teach-panel" style="display:none;">
+            <span class="eyebrow">New food — teach me this once</span>
+            <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
+              Enter the nutrition per reference quantity for <strong id="teach-food-name"></strong>.
+            </p>
+            <div class="field-row">
+              <input type="number" id="teach-ref-qty" placeholder="Ref qty (e.g. 100)" step="any">
+              <select id="teach-unit" class="target-select">
+                <option value="g">g</option>
+                <option value="ml">ml</option>
+                <option value="piece">pcs</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <input type="number" id="teach-cal" placeholder="kcal at ref qty">
+              <input type="number" id="teach-protein" placeholder="Protein g at ref qty">
+            </div>
+            <div class="field-row">
+              <input type="text" id="teach-brand" placeholder="Brand (optional)">
+            </div>
+            <div class="field-row">
+              <button class="block" id="teach-save-btn">Save &amp; Log</button>
+              <button class="ghost" id="teach-cancel-btn">Cancel</button>
+            </div>
+          </div>
+
+          <div id="food-list"></div>
         </div>
-        <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
-      </div>
 
-      <div class="card">
-        <span class="eyebrow">Manage quick-tap staples</span>
-        <div id="preset-manage-list"></div>
-        <div class="field-row" style="margin-top:10px;">
-          <input type="text" id="new-preset-name" placeholder="Name">
+        <div class="card">
+          <span class="eyebrow">Morning check-in</span>
+          <div class="grid-2">
+            <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
+            <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
+          </div>
+          <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
+          <p class="empty-state" id="checkin-summary" style="display:none;"></p>
         </div>
-        <div class="field-row">
-          <input type="number" id="new-preset-cal" placeholder="kcal">
-          <input type="number" id="new-preset-protein" placeholder="Protein g">
-          <button id="add-preset-btn">Add</button>
+
+      </section>
+
+      <!-- TRAIN -->
+      <section class="panel" id="panel-train">
+        <div class="card">
+          <span class="eyebrow">Log training &amp; cardio</span>
+          <div class="field-row">
+            <input type="text" id="workout-name" placeholder="Exercise / Run">
+          </div>
+          <div class="field-row">
+            <input type="text" id="workout-details" placeholder="Sets x reps / time / pace">
+            <button id="add-workout-btn">Log</button>
+          </div>
+          <div id="workout-list" style="margin-top:6px;"></div>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <span class="eyebrow">Backup your data</span>
-        <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
-          Your log syncs to your account. Export it occasionally and save the file somewhere safe - Drive, email to yourself, anywhere off this device.
-        </p>
-        <button class="block" id="export-btn">Export backup (.json)</button>
-        <input type="file" id="import-file" accept="application/json" style="display:none;">
-        <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
-        <p class="empty-state" id="backup-status" style="display:none;"></p>
-        <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
-      </div>
+      <!-- HISTORY -->
+      <section class="panel" id="panel-history">
+        <div class="card">
+          <span class="eyebrow">Last 14 logged days — tap a day for details</span>
+          <div id="history-list">
+            <p class="empty-state">Loading history…</p>
+          </div>
+        </div>
+      </section>
 
-      <div class="motto">"Be a man, be the exception."</div>
-    </section>
+      <!-- PROFILE -->
+      <section class="panel" id="panel-profile">
+        <div class="card">
+          <span class="eyebrow">Your name</span>
+          <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
+        </div>
 
-  </div>
+        <div class="card">
+          <span class="eyebrow">Daily targets</span>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div>
+              <label class="empty-state"
+                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Non-college kcal</label>
+              <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
+            </div>
+            <div>
+              <label class="empty-state"
+                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">College kcal</label>
+              <input type="number" id="target-college" style="width:100%;margin-top:4px;">
+            </div>
+          </div>
+          <div>
+            <label class="empty-state"
+              style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Protein g</label>
+            <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
+          </div>
+          <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
+        </div>
 
-  <nav class="bottom-nav">
-    <button class="nav-btn active" data-tab="today">
-      <svg viewBox="0 0 24 24"><path d="M13 2 L4 14 h6 l-1 8 9-12 h-6 z" stroke-linejoin="round" stroke-linecap="round"/></svg>
-      Today
-    </button>
-    <button class="nav-btn" data-tab="train">
-      <svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5 M4 4l3 3M20 20l-3-3M2 9l3-3 3 3-3 3zM16 16l3-3 3 3-3 3z" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Train
-    </button>
-    <button class="nav-btn" data-tab="history">
-      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      History
-    </button>
-    <button class="nav-btn" data-tab="profile">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" stroke-linecap="round"/></svg>
-      Profile
-    </button>
-  </nav>
+        <div class="card">
+          <span class="eyebrow">Manage saved foods</span>
+          <div id="food-manage-list"></div>
+          <div class="field-row" style="margin-top:10px;">
+            <input type="text" id="new-food-name" placeholder="Food name">
+            <input type="text" id="new-food-brand" placeholder="Brand (optional)">
+          </div>
+          <div class="field-row">
+            <input type="number" id="new-food-ref-qty" placeholder="Ref qty" step="any">
+            <select id="new-food-unit" class="target-select">
+              <option value="g">g</option>
+              <option value="ml">ml</option>
+              <option value="piece">pcs</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <input type="number" id="new-food-cal" placeholder="kcal at ref qty">
+            <input type="number" id="new-food-protein" placeholder="Protein g at ref qty">
+            <button id="add-food-def-btn">Add</button>
+          </div>
+        </div>
 
-</div>
+        <div class="card">
+          <span class="eyebrow">Backup your data</span>
+          <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
+            Your log syncs to your account. Export it occasionally and save the file somewhere safe — Drive, email to
+            yourself, anywhere off this device.
+          </p>
+          <button class="block" id="export-btn">Export backup (.json)</button>
+          <input type="file" id="import-file" accept="application/json" style="display:none;">
+          <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
+          <p class="empty-state" id="backup-status" style="display:none;"></p>
+          <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
+        </div>
 
-<!-- Day detail sheet (History tab drill-in) -->
-<div class="day-detail-overlay" id="day-detail-overlay">
-  <div class="day-detail-sheet">
-    <div class="day-detail-header">
-      <span id="day-detail-title">-</span>
-      <button class="day-detail-close" id="day-detail-close" aria-label="Close">✕</button>
+        <div class="motto">"Be a man, be the exception."</div>
+      </section>
+
     </div>
-    <div class="day-detail-body" id="day-detail-body"></div>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="today">
+        <svg viewBox="0 0 24 24">
+          <path d="M13 2 L4 14 h6 l-1 8 9-12 h-6 z" stroke-linejoin="round" stroke-linecap="round" />
+        </svg>
+        Today
+      </button>
+      <button class="nav-btn" data-tab="train">
+        <svg viewBox="0 0 24 24">
+          <path d="M6.5 6.5 17.5 17.5 M4 4l3 3M20 20l-3-3M2 9l3-3 3 3-3 3zM16 16l3-3 3 3-3 3z" stroke-linecap="round"
+            stroke-linejoin="round" />
+        </svg>
+        Train
+      </button>
+      <button class="nav-btn" data-tab="history">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        History
+      </button>
+      <button class="nav-btn" data-tab="profile">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" stroke-linecap="round" />
+        </svg>
+        Profile
+      </button>
+    </nav>
+
   </div>
-</div>
 
-<div class="save-toast" id="save-toast">Saved</div>
+  <!-- Quantity editor overlay -->
+  <div class="qty-editor-overlay" id="qty-editor-overlay">
+    <div class="qty-editor-sheet">
+      <button class="qty-editor-close" id="qty-editor-close" aria-label="Close">✕</button>
+      <div class="qty-editor-food-name" id="qty-editor-food-name"></div>
+      <div class="qty-editor-brand" id="qty-editor-brand"></div>
+      <div class="qty-editor-basis" id="qty-editor-basis"></div>
+      <div class="qty-editor-stepper">
+        <button class="step-btn" id="qty-step-down" type="button">−</button>
+        <input type="number" class="qty-input" id="qty-editor-input" step="any" min="0">
+        <span class="qty-unit-label" id="qty-editor-unit-label">g</span>
+        <button class="step-btn" id="qty-step-up" type="button">+</button>
+      </div>
+      <div class="qty-editor-preview" id="qty-editor-preview"></div>
+      <button class="qty-editor-add-btn" id="qty-editor-add-btn">Add</button>
+    </div>
+  </div>
 
-<script src="app.js"></script>
+  <!-- Day detail sheet (History tab drill-in) -->
+  <div class="day-detail-overlay" id="day-detail-overlay">
+    <div class="day-detail-sheet">
+      <div class="day-detail-header">
+        <span id="day-detail-title">—</span>
+        <button class="day-detail-close" id="day-detail-close" aria-label="Close">✕</button>
+      </div>
+      <div class="day-detail-body" id="day-detail-body"></div>
+    </div>
+  </div>
+
+  <div class="save-toast" id="save-toast">Saved</div>
+
+  <script src="app.js"></script>
 </body>
+
 </html>
