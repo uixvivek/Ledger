@@ -5,6 +5,7 @@
   --card-2: #262a33;
   --line: #2e323b;
   --ink: #f1eee7;
+  --ink-soft: #c9c6bd;
   --ink-dim: #8b8f98;
   --ink-faint: #5b5f68;
   --amber: #f5a623;
@@ -178,6 +179,83 @@ body {
   color: var(--ink-faint);
   margin-bottom: 10px;
   display: block;
+}
+
+/* ---------- Profile: collapsible sections ---------- */
+.profile-section {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.profile-section:last-of-type {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.profile-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  margin: 8px 0;
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.profile-section-toggle.open {
+  color: var(--ink);
+}
+.profile-section-toggle:active {
+  transform: none;
+  opacity: 0.7;
+}
+.section-chevron {
+  width: 18px;
+  height: 18px;
+  stroke: var(--ink-faint);
+  fill: none;
+  stroke-width: 2;
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+.profile-section-toggle.open .section-chevron {
+  transform: rotate(180deg);
+  stroke: var(--amber);
+}
+.profile-section-body {
+  padding-top: 6px;
+}
+.field-label {
+  display: block;
+  text-align: left;
+  font-style: normal;
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.readonly-field {
+  width: 100%;
+  margin-top: 4px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-size: 0.88rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+.field-hint {
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  margin: 6px 2px 0;
+  font-style: italic;
 }
 
 /* ---------- Progress ---------- */

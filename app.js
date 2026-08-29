@@ -22,6 +22,9 @@
   function defaultProfile() {
     return {
       name: 'Vivek',
+      age: null,
+      heightCm: null,
+      lastWeight: null,
       calorieTargets: { nonCollege: 1900, college: 2150 },
       proteinTarget: 120,
       foods: [
@@ -66,6 +69,17 @@
       showBackupStatus('Sync failed — check your connection.', true);
       return false;
     }
+  }
+
+  // ---------- Usage event logging (beta-test analytics) ----------
+  // Fire-and-forget: never awaited by callers, never throws outward, and a
+  // failure here must never block or break anything the user is doing.
+  function logEvent(eventType, meta){
+    if(!currentUser) return;
+    sb.from('usage_events')
+      .insert({ user_id: currentUser.id, event_type: eventType, meta: meta || {} })
+      .then(({ error }) => { if(error) console.warn('logEvent failed', eventType, error); })
+      .catch(e => console.warn('logEvent failed', eventType, e));
   }
 
   // ---------- App state ----------
@@ -383,6 +397,8 @@
     const qty = food.lastQty || food.refQty;
     const unitLabel = UNIT_LABELS[food.unit] || food.unit;
 
+    logEvent('qty_editor_opened', { foodName: food.name, prefilledQty: qty, unit: food.unit });
+
     document.getElementById('qty-editor-food-name').textContent = food.name;
     const brandEl = document.getElementById('qty-editor-brand');
     brandEl.textContent = food.brand || '';
@@ -439,9 +455,11 @@
 
     const food = qtyEditorFood;
     const { cal, protein } = computeNutrition(food, qty);
+    const prefilledQty = food.lastQty || food.refQty;
 
     // Log the entry
     addFoodEntry(food.name, cal, protein, qty, food.unit, food.id);
+    logEvent('qty_editor_confirmed', { foodName: food.name, qtyChanged: qty !== prefilledQty, finalQty: qty });
 
     // Update last-used on the food definition
     food.lastQty = qty;
@@ -600,6 +618,7 @@
     day.foods.push(entry);
     renderToday();
     persistDay();
+    logEvent('food_logged', { meal: currentMeal, hasQty: qty != null, isNewFood: !foodId });
     toast(`Logged to ${MEAL_LABELS[currentMeal]}`);
   }
 
@@ -659,6 +678,7 @@
   function openDayDetail(dk) {
     const d = historyCache[dk];
     if (!d) return;
+    logEvent('history_day_opened');
 
     const dObj = new Date(dk + 'T00:00:00');
     document.getElementById('day-detail-title').textContent = dObj.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
@@ -727,6 +747,10 @@
   // ---------- Profile ----------
   function renderProfile() {
     document.getElementById('profile-name').value = profile.name || '';
+    document.getElementById('profile-age').value = profile.age != null ? profile.age : '';
+    document.getElementById('profile-height').value = profile.heightCm != null ? profile.heightCm : '';
+    const weightEl = document.getElementById('profile-weight-display');
+    weightEl.textContent = profile.lastWeight != null ? `${profile.lastWeight} kg` : 'Not yet logged';
     document.getElementById('target-noncollege').value = profile.calorieTargets.nonCollege;
     document.getElementById('target-college').value = profile.calorieTargets.college;
     document.getElementById('target-protein').value = profile.proteinTarget;
@@ -834,6 +858,7 @@
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     document.getElementById('panel-' + tab).classList.add('active');
     document.querySelector(`.nav-btn[data-tab="${tab}"]`).classList.add('active');
+    logEvent('tab_switch', { tab });
     if (tab === 'history') renderHistory();
   }
 
@@ -1040,6 +1065,7 @@
         day.workouts.push({ id: Date.now() + Math.random(), name, details });
         renderTrain();
         persistDay();
+        logEvent('workout_logged');
         nameEl.value = ''; detailsEl.value = '';
         toast('Logged');
       }
@@ -1048,8 +1074,14 @@
     document.getElementById('save-checkin-btn').addEventListener('click', () => {
       const w = document.getElementById('morning-weight').value;
       const s = document.getElementById('sleep-hours').value;
-      if (w) day.weight = parseFloat(w);
+      if (w) {
+        day.weight = parseFloat(w);
+        profile.lastWeight = day.weight;
+        storageSet('profile', profile);
+        renderProfile();
+      }
       if (s) day.sleep = parseFloat(s);
+      logEvent('checkin_saved', { hasWeight: !!w, hasSleep: !!s });
       renderToday();
       persistDay();
       toast('Check-in saved');
@@ -1064,10 +1096,31 @@
       toast('Targets saved');
     });
 
+    document.querySelectorAll('.profile-section-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const body = document.getElementById(btn.dataset.target);
+        const isOpen = body.style.display !== 'none';
+        body.style.display = isOpen ? 'none' : 'block';
+        btn.classList.toggle('open', !isOpen);
+      });
+    });
+
     document.getElementById('profile-name').addEventListener('change', e => {
       profile.name = e.target.value.trim() || 'You';
       storageSet('profile', profile);
       renderHeader();
+    });
+
+    document.getElementById('profile-age').addEventListener('change', e => {
+      const val = parseInt(e.target.value, 10);
+      profile.age = val > 0 ? val : null;
+      storageSet('profile', profile);
+    });
+
+    document.getElementById('profile-height').addEventListener('change', e => {
+      const val = parseFloat(e.target.value);
+      profile.heightCm = val > 0 ? val : null;
+      storageSet('profile', profile);
     });
 
     document.getElementById('export-btn').addEventListener('click', exportBackup);
@@ -1132,6 +1185,7 @@
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
         currentUser = data.user;
+        logEvent('sign_in');
       } else {
         const { data, error } = await sb.auth.signUp({ email, password });
         if (error) throw error;
@@ -1141,6 +1195,7 @@
           return;
         }
         currentUser = data.user;
+        logEvent('sign_up');
       }
       document.getElementById('auth-screen').style.display = 'none';
       await loadApp();
@@ -1159,6 +1214,7 @@
 
     if (session) {
       currentUser = session.user;
+      logEvent('session_start');
       await loadApp();
       document.getElementById('app').style.visibility = 'visible';
       return;

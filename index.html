@@ -175,66 +175,110 @@
 
       <!-- PROFILE -->
       <section class="panel" id="panel-profile">
-        <div class="card">
-          <span class="eyebrow">Your name</span>
-          <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
-        </div>
 
-        <div class="card">
-          <span class="eyebrow">Daily targets</span>
-          <div class="grid-2" style="margin-bottom:8px;">
-            <div>
-              <label class="empty-state"
-                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Non-college kcal</label>
-              <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
+        <div class="profile-section">
+          <button class="profile-section-toggle" data-target="section-about" type="button">
+            <span>About You</span>
+            <svg class="section-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="profile-section-body" id="section-about" style="display:none;">
+            <div class="card">
+              <div class="field-row"><input type="text" id="profile-name" placeholder="Name"></div>
+              <div class="grid-2" style="margin-top:10px;">
+                <div>
+                  <label class="field-label">Age</label>
+                  <input type="number" id="profile-age" placeholder="Years" style="width:100%;margin-top:4px;">
+                </div>
+                <div>
+                  <label class="field-label">Height</label>
+                  <input type="number" id="profile-height" placeholder="cm" style="width:100%;margin-top:4px;">
+                </div>
+              </div>
+              <div style="margin-top:10px;">
+                <label class="field-label">Weight</label>
+                <div class="readonly-field" id="profile-weight-display">Not yet logged</div>
+                <p class="field-hint">Pulled from your most recent morning check-in — update it from Today.</p>
+              </div>
             </div>
-            <div>
-              <label class="empty-state"
-                style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">College kcal</label>
-              <input type="number" id="target-college" style="width:100%;margin-top:4px;">
+          </div>
+        </div>
+
+        <div class="profile-section">
+          <button class="profile-section-toggle" data-target="section-targets" type="button">
+            <span>Targets &amp; Nutrition</span>
+            <svg class="section-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="profile-section-body" id="section-targets" style="display:none;">
+            <div class="card">
+              <span class="eyebrow">Daily targets</span>
+              <div class="grid-2" style="margin-bottom:8px;">
+                <div>
+                  <label class="field-label">Non-college kcal</label>
+                  <input type="number" id="target-noncollege" style="width:100%;margin-top:4px;">
+                </div>
+                <div>
+                  <label class="field-label">College kcal</label>
+                  <input type="number" id="target-college" style="width:100%;margin-top:4px;">
+                </div>
+              </div>
+              <div>
+                <label class="field-label">Protein g</label>
+                <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
+              </div>
+              <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
             </div>
           </div>
-          <div>
-            <label class="empty-state"
-              style="display:block;text-align:left;font-style:normal;font-size:0.72rem;">Protein g</label>
-            <input type="number" id="target-protein" style="width:100%;margin-top:4px;">
-          </div>
-          <button class="block" id="save-targets-btn" style="margin-top:12px;">Save targets</button>
         </div>
 
-        <div class="card">
-          <span class="eyebrow">Manage saved foods</span>
-          <div id="food-manage-list"></div>
-          <div class="field-row" style="margin-top:10px;">
-            <input type="text" id="new-food-name" placeholder="Food name">
-            <input type="text" id="new-food-brand" placeholder="Brand (optional)">
-          </div>
-          <div class="field-row">
-            <input type="number" id="new-food-ref-qty" placeholder="Ref qty" step="any">
-            <select id="new-food-unit" class="target-select">
-              <option value="g">g</option>
-              <option value="ml">ml</option>
-              <option value="piece">pcs</option>
-            </select>
-          </div>
-          <div class="field-row">
-            <input type="number" id="new-food-cal" placeholder="kcal at ref qty">
-            <input type="number" id="new-food-protein" placeholder="Protein g at ref qty">
-            <button id="add-food-def-btn">Add</button>
+        <div class="profile-section">
+          <button class="profile-section-toggle" data-target="section-foods" type="button">
+            <span>Food Library</span>
+            <svg class="section-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="profile-section-body" id="section-foods" style="display:none;">
+            <div class="card">
+              <span class="eyebrow">Manage saved foods</span>
+              <div id="food-manage-list"></div>
+              <div class="field-row" style="margin-top:10px;">
+                <input type="text" id="new-food-name" placeholder="Food name">
+                <input type="text" id="new-food-brand" placeholder="Brand (optional)">
+              </div>
+              <div class="field-row">
+                <input type="number" id="new-food-ref-qty" placeholder="Ref qty" step="any">
+                <select id="new-food-unit" class="target-select">
+                  <option value="g">g</option>
+                  <option value="ml">ml</option>
+                  <option value="piece">pcs</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <input type="number" id="new-food-cal" placeholder="kcal at ref qty">
+                <input type="number" id="new-food-protein" placeholder="Protein g at ref qty">
+                <button id="add-food-def-btn">Add</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="card">
-          <span class="eyebrow">Backup your data</span>
-          <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
-            Your log syncs to your account. Export it occasionally and save the file somewhere safe — Drive, email to
-            yourself, anywhere off this device.
-          </p>
-          <button class="block" id="export-btn">Export backup (.json)</button>
-          <input type="file" id="import-file" accept="application/json" style="display:none;">
-          <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
-          <p class="empty-state" id="backup-status" style="display:none;"></p>
-          <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
+        <div class="profile-section">
+          <button class="profile-section-toggle" data-target="section-data" type="button">
+            <span>Data &amp; Account</span>
+            <svg class="section-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="profile-section-body" id="section-data" style="display:none;">
+            <div class="card">
+              <span class="eyebrow">Backup your data</span>
+              <p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);margin:0 0 10px;">
+                Your log syncs to your account. Export it occasionally and save the file somewhere safe — Drive, email to
+                yourself, anywhere off this device.
+              </p>
+              <button class="block" id="export-btn">Export backup (.json)</button>
+              <input type="file" id="import-file" accept="application/json" style="display:none;">
+              <button class="block ghost" id="import-btn" style="margin-top:8px;">Restore from backup</button>
+              <p class="empty-state" id="backup-status" style="display:none;"></p>
+              <button class="block ghost" id="signout-btn" style="margin-top:14px;">Sign out</button>
+            </div>
+          </div>
         </div>
 
         <div class="motto">"Be a man, be the exception."</div>
