@@ -2,8 +2,6 @@
   "use strict";
 
   // ---------- Supabase config ----------
-  // Fill these in with your Project URL and publishable key from
-  // Supabase > Project Settings > API.
   const SUPABASE_URL = 'https://ozblgwzzsawzcygorxsx.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_ShkyIMjFlq_indUT_Vn4zA_qdKeIKD4';
 
@@ -38,7 +36,7 @@
     };
   }
   function defaultDay() {
-    return { dayMode: 'nonCollege', foods: [], workouts: [], weight: null, sleep: null };
+    return { dayMode: 'nonCollege', foods: [], workouts: [], weight: null, sleep: null, checkinDone: false };
   }
 
   // ---------- Storage layer ----------
@@ -71,21 +69,19 @@
     }
   }
 
-  // ---------- Usage event logging (beta-test analytics) ----------
-  // Fire-and-forget: never awaited by callers, never throws outward, and a
-  // failure here must never block or break anything the user is doing.
-  function logEvent(eventType, meta){
-    if(!currentUser) return;
+  // ---------- Usage event logging ----------
+  function logEvent(eventType, meta) {
+    if (!currentUser) return;
     sb.from('usage_events')
       .insert({ user_id: currentUser.id, event_type: eventType, meta: meta || {} })
-      .then(({ error }) => { if(error) console.warn('logEvent failed', eventType, error); })
+      .then(({ error }) => { if (error) console.warn('logEvent failed', eventType, error); })
       .catch(e => console.warn('logEvent failed', eventType, e));
   }
 
   // ---------- App state ----------
   let profile = null;
   let day = null;
-  let historyCache = {}; // dateKey -> full day object, populated by renderHistory
+  let historyCache = {};
 
   const MEAL_ORDER = ['breakfast', 'lunch', 'dinner', 'snacks'];
   const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
@@ -132,6 +128,7 @@
       }
     }
     await storageSet('day:' + todayKey, day);
+    renderHeader();
   }
 
   function computeStreak(loggedDates) {
@@ -139,6 +136,7 @@
     const set = new Set(loggedDates);
     let cursor = new Date();
     let key = fmtKey(cursor);
+
     if (!set.has(key)) {
       cursor.setDate(cursor.getDate() - 1);
       key = fmtKey(cursor);
@@ -190,12 +188,10 @@
   function migrateProfile(p) {
     let migrated = false;
 
-    // Already migrated
     if (p.foods && Array.isArray(p.foods)) return migrated;
 
     p.foods = [];
 
-    // Migrate ingredients first (they have proper nutritional basis)
     if (p.ingredients && Array.isArray(p.ingredients)) {
       p.ingredients.forEach(ing => {
         const existing = p.foods.find(f =>
@@ -221,19 +217,14 @@
       migrated = true;
     }
 
-    // Migrate presets — parse names to extract quantities where possible
     if (p.presets && Array.isArray(p.presets)) {
       p.presets.forEach(pr => {
-        // Try patterns like "50g Soya Chunks", "1 Banana", "HP Milk (250ml)"
         let parsed = null;
-
-        // Pattern: "XXg Name" or "XXml Name"
         let m = pr.name.match(/^(\d+(?:\.\d+)?)\s*(g|ml)\s+(.+)$/i);
         if (m) {
           parsed = { qty: parseFloat(m[1]), unit: m[2].toLowerCase(), name: m[3].trim() };
         }
 
-        // Pattern: "X Name" (pieces, e.g. "5 Whole Eggs", "1 Banana")
         if (!parsed) {
           m = pr.name.match(/^(\d+)\s+(.+)$/);
           if (m) {
@@ -241,7 +232,6 @@
           }
         }
 
-        // Pattern: "Name (XXXml)" or "Name (Xg)"
         if (!parsed) {
           m = pr.name.match(/^(.+?)\s*\((\d+(?:\.\d+)?)\s*(g|ml)\)$/i);
           if (m) {
@@ -250,7 +240,6 @@
         }
 
         if (parsed) {
-          // Check if food already exists from ingredients migration
           const existingFood = p.foods.find(f =>
             f.name.toLowerCase() === parsed.name.toLowerCase() && f.unit === parsed.unit
           );
@@ -258,7 +247,6 @@
             existingFood.lastQty = parsed.qty;
             existingFood.isStaple = true;
           } else {
-            // Create food with this qty as the reference
             p.foods.push({
               id: generateFoodId(),
               name: parsed.name,
@@ -273,7 +261,6 @@
             });
           }
         } else {
-          // Can't parse — treat as 1 piece
           const existing = p.foods.find(f => f.name.toLowerCase() === pr.name.toLowerCase());
           if (!existing) {
             p.foods.push({
@@ -294,7 +281,6 @@
       migrated = true;
     }
 
-    // If no foods at all after migration, use defaults
     if (!p.foods.length) {
       p.foods = defaultProfile().foods;
       migrated = true;
@@ -415,7 +401,6 @@
     updateQtyAddButton();
 
     document.getElementById('qty-editor-overlay').classList.add('show');
-    // Select the input text for easy overwrite
     setTimeout(() => { input.select(); input.focus(); }, 80);
   }
 
@@ -442,7 +427,6 @@
     const step = STEP_SIZES[qtyEditorFood.unit] || 1;
     let val = parseFloat(input.value) || 0;
     val = Math.max(0, val + direction * step);
-    // Round to avoid floating point issues
     val = Math.round(val * 100) / 100;
     input.value = val;
     updateQtyPreview();
@@ -457,11 +441,9 @@
     const { cal, protein } = computeNutrition(food, qty);
     const prefilledQty = food.lastQty || food.refQty;
 
-    // Log the entry
     addFoodEntry(food.name, cal, protein, qty, food.unit, food.id);
     logEvent('qty_editor_confirmed', { foodName: food.name, qtyChanged: qty !== prefilledQty, finalQty: qty });
 
-    // Update last-used on the food definition
     food.lastQty = qty;
     food.lastUsedAt = Date.now();
     storageSet('profile', profile);
@@ -471,8 +453,8 @@
     renderPresets();
   }
 
-  // ---------- Nutrition stat display (shared by Today + History detail) ----------
-  let nutritionViewMode = 'remaining'; // 'remaining' | 'consumed'
+  // ---------- Nutrition stat display ----------
+  let nutritionViewMode = 'remaining';
 
   function computeNutritionStat(kind, total, target) {
     const over = total > target;
@@ -483,7 +465,6 @@
 
     let primaryText, primaryClass;
     if (kind === 'cal') {
-      // Calories: going over is the thing to watch — keep the warning framing.
       if (nutritionViewMode === 'remaining') {
         primaryText = over ? `${fmt(diff)} ${unit} over` : `${fmt(diff)} ${unit} left`;
       } else {
@@ -491,7 +472,6 @@
       }
       primaryClass = over ? 'over' : '';
     } else {
-      // Protein: exceeding target is a good outcome, not a warning.
       if (nutritionViewMode === 'remaining') {
         primaryText = over ? `+${fmt(diff)}${unit} over target` : `${fmt(diff)}${unit} left`;
       } else {
@@ -559,16 +539,18 @@
       });
     }
 
-    // checkin summary
-    const summaryEl = document.getElementById('checkin-summary');
-    if (day.weight != null || day.sleep != null) {
+    const formGroup = document.getElementById('checkin-form-group');
+    const lockedGroup = document.getElementById('checkin-locked');
+    if (day.checkinDone) {
       let parts = [];
       if (day.weight != null) parts.push(`${day.weight} kg`);
       if (day.sleep != null) parts.push(`${day.sleep} hrs sleep`);
-      summaryEl.textContent = 'Logged: ' + parts.join(' · ');
-      summaryEl.style.display = 'block';
+      document.getElementById('checkin-locked-text').textContent = parts.length ? parts.join(' · ') : 'Logged';
+      formGroup.style.display = 'none';
+      lockedGroup.style.display = 'block';
     } else {
-      summaryEl.style.display = 'none';
+      formGroup.style.display = 'block';
+      lockedGroup.style.display = 'none';
     }
   }
 
@@ -637,41 +619,72 @@
   // ---------- History ----------
   async function renderHistory() {
     const el = document.getElementById('history-list');
-    const dates = [...profile.loggedDates].sort().reverse().slice(0, 14);
-    if (!dates.length) {
-      el.innerHTML = '<p class="empty-state">Nothing logged yet. Your history starts today.</p>';
-      return;
-    }
     el.innerHTML = '<p class="empty-state">Loading history…</p>';
-    const rows = await Promise.all(dates.map(async dk => {
-      const d = dk === todayKey ? day : (await storageGet('day:' + dk)) || defaultDay();
-      historyCache[dk] = d;
-      const cal = d.foods.reduce((s, f) => s + f.cal, 0);
-      const protein = d.foods.reduce((s, f) => s + f.protein, 0);
-      const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
-      return { dk, cal, protein, calTarget, weight: d.weight, workouts: d.workouts.length };
-    }));
-    el.innerHTML = '';
-    rows.forEach(r => {
-      const dObj = new Date(r.dk + 'T00:00:00');
-      const label = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-      const calPct = Math.min((r.cal / r.calTarget) * 100, 100);
-      const proteinPct = Math.min((r.protein / profile.proteinTarget) * 100, 100);
-      const row = document.createElement('div');
-      row.className = 'history-row';
-      row.setAttribute('role', 'button');
-      row.setAttribute('tabindex', '0');
-      row.innerHTML = `
-        <span class="history-date">${label}</span>
-        <span class="history-bars">
-          <span class="mini-bar-row"><span class="mini-bar-label">Cal</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${calPct}%;background:var(--amber);"></span></span></span>
-          <span class="mini-bar-row"><span class="mini-bar-label">Pro</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${proteinPct}%;background:var(--sage);"></span></span></span>
-        </span>
-        <span class="history-side">${r.weight != null ? r.weight + 'kg' : '—'}${r.workouts ? ' · ' + r.workouts + 'x' : ''}<span class="history-chevron">›</span></span>`;
-      row.addEventListener('click', () => openDayDetail(r.dk));
-      row.addEventListener('keydown', e => { if (e.key === 'Enter') openDayDetail(r.dk); });
-      el.appendChild(row);
-    });
+
+    try {
+      const { data: kvRows, error } = await sb
+        .from('ledger_kv')
+        .select('key, value')
+        .eq('user_id', currentUser.id)
+        .like('key', 'day:%');
+
+      if (error) throw error;
+
+      if (!kvRows || !kvRows.length) {
+        el.innerHTML = '<p class="empty-state">Nothing logged yet. Your history starts today.</p>';
+        return;
+      }
+
+      const fetchedDates = kvRows.map(row => row.key.replace('day:', ''));
+      const combinedDates = Array.from(new Set([...profile.loggedDates, ...fetchedDates])).sort();
+
+      if (combinedDates.length !== profile.loggedDates.length) {
+        profile.loggedDates = combinedDates;
+        await storageSet('profile', profile);
+      }
+
+      const sortedDates = [...combinedDates].reverse().slice(0, 14);
+
+      const rows = await Promise.all(sortedDates.map(async dk => {
+        const found = kvRows.find(r => r.key === 'day:' + dk);
+        const d = dk === todayKey ? day : (found ? found.value : (await storageGet('day:' + dk)) || defaultDay());
+        historyCache[dk] = d;
+        const cal = (d.foods || []).reduce((s, f) => s + f.cal, 0);
+        const protein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
+        const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
+        return { dk, cal, protein, calTarget, weight: d.weight, workouts: (d.workouts || []).length };
+      }));
+
+      el.innerHTML = '';
+      rows.forEach(r => {
+        const parts = r.dk.split('-');
+        const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        const label = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+        const calPct = Math.min((r.cal / r.calTarget) * 100, 100);
+        const proteinPct = Math.min((r.protein / profile.proteinTarget) * 100, 100);
+
+        const row = document.createElement('div');
+        row.className = 'history-row';
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.innerHTML = `
+          <span class="history-date">${label}</span>
+          <span class="history-bars">
+            <span class="mini-bar-row"><span class="mini-bar-label">Cal</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${calPct}%;background:var(--amber);"></span></span></span>
+            <span class="mini-bar-row"><span class="mini-bar-label">Pro</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${proteinPct}%;background:var(--sage);"></span></span></span>
+          </span>
+          <span class="history-side">${r.weight != null ? r.weight + 'kg' : '—'}${r.workouts ? ' · ' + r.workouts + 'x' : ''}<span class="history-chevron">›</span></span>`;
+        row.addEventListener('click', () => openDayDetail(r.dk));
+        row.addEventListener('keydown', e => { if (e.key === 'Enter') openDayDetail(r.dk); });
+        el.appendChild(row);
+      });
+
+      document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
+
+    } catch (e) {
+      console.error('Failed to load history', e);
+      el.innerHTML = '<p class="empty-state">Failed to load history. Check connection.</p>';
+    }
   }
 
   // ---------- Day detail sheet ----------
@@ -680,17 +693,18 @@
     if (!d) return;
     logEvent('history_day_opened');
 
-    const dObj = new Date(dk + 'T00:00:00');
+    const parts = dk.split('-');
+    const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
     document.getElementById('day-detail-title').textContent = dObj.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
 
-    const totalCal = d.foods.reduce((s, f) => s + f.cal, 0);
-    const totalProtein = d.foods.reduce((s, f) => s + f.protein, 0);
+    const totalCal = (d.foods || []).reduce((s, f) => s + f.cal, 0);
+    const totalProtein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
     const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
     const proteinTarget = profile.proteinTarget;
     const calStat = computeNutritionStat('cal', totalCal, calTarget);
     const proteinStat = computeNutritionStat('protein', totalProtein, proteinTarget);
 
-    const foodsHtml = d.foods.length
+    const foodsHtml = (d.foods || []).length
       ? MEAL_ORDER.map(m => {
         const items = d.foods.filter(f => (MEAL_ORDER.includes(f.meal) ? f.meal : 'snacks') === m);
         if (!items.length) return '';
@@ -702,7 +716,7 @@
       }).join('')
       : '<p class="empty-state">No meals logged.</p>';
 
-    const workoutsHtml = d.workouts.length
+    const workoutsHtml = (d.workouts || []).length
       ? d.workouts.map(w => `<div class="entry"><span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span></div>`).join('')
       : '<p class="empty-state">No training logged.</p>';
 
@@ -862,7 +876,7 @@
     if (tab === 'history') renderHistory();
   }
 
-  // ---------- App bootstrap (runs once signed in) ----------
+  // ---------- App bootstrap ----------
   async function loadApp() {
     profile = await storageGet('profile');
     if (!profile) {
@@ -870,7 +884,6 @@
       await storageSet('profile', profile);
     }
 
-    // Run migration if needed (presets/ingredients → foods)
     const migrated = migrateProfile(profile);
     if (migrated) {
       await storageSet('profile', profile);
@@ -889,6 +902,9 @@
     renderTrain();
     renderProfile();
     renderMealPills();
+
+    // Re-sync history and missing loggedDates in background on boot
+    renderHistory();
 
     document.getElementById('loading-screen').style.display = 'none';
     document.getElementById('app').style.visibility = 'visible';
@@ -926,7 +942,6 @@
     document.getElementById('qty-editor-overlay').addEventListener('click', e => {
       if (e.target.id === 'qty-editor-overlay') closeQtyEditor();
     });
-    // Submit on Enter key in qty input
     document.getElementById('qty-editor-input').addEventListener('keydown', e => {
       if (e.key === 'Enter') qtyEditorConfirm();
     });
@@ -938,8 +953,6 @@
       const val = foodSearchEl.value.trim();
       if (!val) return;
 
-      // Try to find a matching food
-      // Parse "Name (Brand)" format
       let searchName = val;
       let searchBrand = '';
       const brandMatch = val.match(/^(.+?)\s*\((.+?)\)\s*$/);
@@ -960,14 +973,13 @@
         foodSearchEl.value = '';
         openQtyEditor(food);
       } else {
-        // Show teach panel for new food
         document.getElementById('teach-food-name').textContent = searchName;
         document.getElementById('teach-panel').style.display = 'flex';
         document.getElementById('teach-ref-qty').focus();
       }
     });
 
-    // ----- Teach panel (new food) -----
+    // ----- Teach panel -----
     document.getElementById('teach-save-btn').addEventListener('click', () => {
       const name = document.getElementById('teach-food-name').textContent.trim();
       const refQty = parseFloat(document.getElementById('teach-ref-qty').value);
@@ -993,7 +1005,6 @@
       profile.foods.push(newFood);
       storageSet('profile', profile);
 
-      // Reset teach panel
       document.getElementById('teach-panel').style.display = 'none';
       document.getElementById('teach-ref-qty').value = '';
       document.getElementById('teach-cal').value = '';
@@ -1004,7 +1015,6 @@
       renderFoodSuggestions();
       renderFoodManageList();
 
-      // Open qty editor for the new food
       openQtyEditor(newFood);
       toast('Food saved');
     });
@@ -1081,10 +1091,19 @@
         renderProfile();
       }
       if (s) day.sleep = parseFloat(s);
+      if (w || s) day.checkinDone = true;
       logEvent('checkin_saved', { hasWeight: !!w, hasSleep: !!s });
       renderToday();
       persistDay();
       toast('Check-in saved');
+    });
+
+    document.getElementById('checkin-edit-btn').addEventListener('click', () => {
+      document.getElementById('morning-weight').value = day.weight != null ? day.weight : '';
+      document.getElementById('sleep-hours').value = day.sleep != null ? day.sleep : '';
+      day.checkinDone = false;
+      renderToday();
+      persistDay();
     });
 
     document.getElementById('save-targets-btn').addEventListener('click', () => {
@@ -1148,7 +1167,7 @@
   }
 
   // ---------- Auth screen wiring ----------
-  let authMode = 'signin'; // 'signin' | 'signup'
+  let authMode = 'signin';
 
   function setAuthError(msg) {
     document.getElementById('auth-error').textContent = msg || '';
@@ -1220,7 +1239,6 @@
       return;
     }
 
-    // No session: show auth screen
     document.getElementById('app').style.visibility = 'visible';
     document.getElementById('auth-screen').style.display = 'flex';
     renderAuthMode();
