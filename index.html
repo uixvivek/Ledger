@@ -138,12 +138,21 @@
 
         <div class="card">
           <span class="eyebrow">Morning check-in</span>
-          <div class="grid-2">
-            <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
-            <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
+
+          <div id="checkin-form-group">
+            <div class="grid-2">
+              <input type="number" step="0.1" id="morning-weight" placeholder="Weight kg">
+              <input type="number" step="0.5" id="sleep-hours" placeholder="Sleep hrs">
+            </div>
+            <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
           </div>
-          <button class="block" style="margin-top:10px;" id="save-checkin-btn">Save check-in</button>
-          <p class="empty-state" id="checkin-summary" style="display:none;"></p>
+
+          <div id="checkin-locked" style="display:none;">
+            <div class="checkin-locked-row">
+              <span id="checkin-locked-text"></span>
+              <button class="ghost" id="checkin-edit-btn">Edit</button>
+            </div>
+          </div>
         </div>
 
       </section>

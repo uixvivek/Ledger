@@ -258,6 +258,23 @@ body {
   font-style: italic;
 }
 
+.checkin-locked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.checkin-locked-row span {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.checkin-locked-row .ghost {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  font-size: 0.78rem;
+}
+
 /* ---------- Progress ---------- */
 .stat-row {
   display: flex;
