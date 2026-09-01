@@ -8,6 +8,12 @@
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   let currentUser = null;
 
+  // ---------- Local preview mode ----------
+  // Both conditions must hold, so this can never switch on when hosted.
+  const DEMO = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    && new URLSearchParams(location.search).get('demo') === '1';
+  const demoStore = {};
+
   // ---------- Date helpers ----------
   function fmtKey(d) {
     const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
@@ -16,23 +22,34 @@
   const today = new Date();
   const todayKey = fmtKey(today);
 
+  function dateFromKey(dk) {
+    const p = dk.split('-');
+    return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+  }
+
   // ---------- Defaults ----------
+  function seedFoods() {
+    return [
+      { id: 'food_default_1', name: 'Whole Eggs', brand: '', unit: 'piece', refQty: 1, cal: 70, protein: 6, lastQty: 5, lastUsedAt: 0, isStaple: true },
+      { id: 'food_default_2', name: 'Soya Chunks', brand: '', unit: 'g', refQty: 100, cal: 340, protein: 52, lastQty: 50, lastUsedAt: 0, isStaple: true },
+      { id: 'food_default_3', name: 'HP Milk', brand: '', unit: 'ml', refQty: 100, cal: 68, protein: 5, lastQty: 450, lastUsedAt: 0, isStaple: true },
+      { id: 'food_default_4', name: 'Banana', brand: '', unit: 'piece', refQty: 1, cal: 105, protein: 1, lastQty: 1, lastUsedAt: 0, isStaple: true },
+      { id: 'food_default_5', name: 'Bhuna Chana', brand: '', unit: 'g', refQty: 100, cal: 380, protein: 19, lastQty: 50, lastUsedAt: 0, isStaple: true }
+    ];
+  }
+
   function defaultProfile() {
     return {
-      name: 'Vivek',
+      name: '',
       age: null,
       heightCm: null,
       lastWeight: null,
       calorieTargets: { nonCollege: 1900, college: 2150 },
       proteinTarget: 120,
-      foods: [
-        { id: 'food_default_1', name: 'Whole Eggs', brand: '', unit: 'piece', refQty: 1, cal: 70, protein: 6, lastQty: 5, lastUsedAt: 0, isStaple: true },
-        { id: 'food_default_2', name: 'Soya Chunks', brand: '', unit: 'g', refQty: 100, cal: 340, protein: 52, lastQty: 50, lastUsedAt: 0, isStaple: true },
-        { id: 'food_default_3', name: 'HP Milk', brand: '', unit: 'ml', refQty: 100, cal: 68, protein: 5, lastQty: 450, lastUsedAt: 0, isStaple: true },
-        { id: 'food_default_4', name: 'Banana', brand: '', unit: 'piece', refQty: 1, cal: 105, protein: 1, lastQty: 1, lastUsedAt: 0, isStaple: true },
-        { id: 'food_default_5', name: 'Bhuna Chana', brand: '', unit: 'g', refQty: 100, cal: 380, protein: 19, lastQty: 50, lastUsedAt: 0, isStaple: true }
-      ],
-      loggedDates: []
+      foods: [],
+      meals: [],
+      loggedDates: [],
+      onboarded: false
     };
   }
   function defaultDay() {
@@ -41,6 +58,7 @@
 
   // ---------- Storage layer ----------
   async function storageGet(key) {
+    if (DEMO) return demoStore[key] != null ? JSON.parse(JSON.stringify(demoStore[key])) : null;
     try {
       const { data, error } = await sb
         .from('ledger_kv')
@@ -56,6 +74,7 @@
     }
   }
   async function storageSet(key, obj) {
+    if (DEMO) { demoStore[key] = JSON.parse(JSON.stringify(obj)); return true; }
     try {
       const { error } = await sb
         .from('ledger_kv')
@@ -69,9 +88,24 @@
     }
   }
 
+  async function fetchDayRows() {
+    if (DEMO) {
+      return Object.keys(demoStore)
+        .filter(k => k.indexOf('day:') === 0)
+        .map(k => ({ key: k, value: demoStore[k] }));
+    }
+    const { data, error } = await sb
+      .from('ledger_kv')
+      .select('key, value')
+      .eq('user_id', currentUser.id)
+      .like('key', 'day:%');
+    if (error) throw error;
+    return data || [];
+  }
+
   // ---------- Usage event logging ----------
   function logEvent(eventType, meta) {
-    if (!currentUser) return;
+    if (DEMO || !currentUser) return;
     sb.from('usage_events')
       .insert({ user_id: currentUser.id, event_type: eventType, meta: meta || {} })
       .then(({ error }) => { if (error) console.warn('logEvent failed', eventType, error); })
@@ -82,6 +116,7 @@
   let profile = null;
   let day = null;
   let historyCache = {};
+  let historyRows = [];
 
   const MEAL_ORDER = ['breakfast', 'lunch', 'dinner', 'snacks'];
   const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
@@ -94,12 +129,38 @@
   }
   let currentMeal = defaultMealForNow();
 
-  const PRESET_VISIBLE_LIMIT = 8;
-  let presetsExpanded = false;
+  const DRAFT_STORAGE_KEY = 'ledger_meal_draft';
+  let mealDraft = null;
+  let qtyEditorReplaceDraftId = null;
 
   const UNIT_LABELS = { piece: 'pc', g: 'g', ml: 'ml' };
+  const UNIT_WORDS = { piece: 'pieces', g: 'g', ml: 'ml' };
   const STEP_SIZES = { g: 10, ml: 10, piece: 1 };
   const RECENT_FOODS_LIMIT = 5;
+  const USUALS_VISIBLE_LIMIT = 8;
+  const TREND_WINDOW = 7;
+  const CHART_POINTS = 14;
+
+  let usualsExpanded = false;
+  let balanceView = 'left';
+  let displayedBalance = null;
+  let displayedBalanceView = null;
+  let historyView = 'days';
+  let sheetView = 'browse';
+  let qtyFood = null;
+  let qtyReplaceEntryId = null;
+  let lastAction = null;
+  let weightSeries = [];
+  let weightCursor = -1;
+
+  const $ = id => document.getElementById(id);
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const round1 = n => Math.round(n * 10) / 10;
+  function num(n) {
+    const v = Math.round(n);
+    return (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-IN');
+  }
+  function plural(n, one, many) { return n === 1 ? one : many; }
 
   function groupFoodsByMeal(foods) {
     const groups = {};
@@ -111,13 +172,35 @@
     return groups;
   }
 
-  function toast(msg) {
-    const el = document.getElementById('save-toast');
-    el.textContent = msg || 'Saved';
-    el.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.remove('show'), 1200);
+  function escapeHtml(str) {
+    const d = document.createElement('div');
+    d.textContent = str == null ? '' : str;
+    return d.innerHTML;
   }
+
+  // ---------- Snackbar ----------
+  function snack(text, actions, ms) {
+    const bar = $('snackbar');
+    $('snack-text').textContent = text;
+    const wrap = $('snack-actions');
+    wrap.innerHTML = '';
+    (actions || []).forEach(a => {
+      const btn = document.createElement('button');
+      btn.className = 'snack-btn';
+      btn.type = 'button';
+      btn.textContent = a.label;
+      btn.addEventListener('click', () => { hideSnack(); a.fn(); });
+      wrap.appendChild(btn);
+    });
+    bar.hidden = false;
+    clearTimeout(snack._t);
+    snack._t = setTimeout(hideSnack, ms || ((actions && actions.length) ? 5200 : 2200));
+  }
+  function hideSnack() {
+    clearTimeout(snack._t);
+    $('snackbar').hidden = true;
+  }
+  function toast(msg) { snack(msg || 'Saved'); }
 
   async function persistDay() {
     if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null) {
@@ -155,12 +238,6 @@
     return profile.foods.find(f => f.id === id);
   }
 
-  function findFoodByName(name, brand) {
-    const n = name.trim().toLowerCase();
-    const b = (brand || '').trim().toLowerCase();
-    return profile.foods.find(f => f.name.toLowerCase() === n && (f.brand || '').toLowerCase() === b);
-  }
-
   function computeNutrition(food, qty) {
     const ratio = qty / food.refQty;
     return {
@@ -173,6 +250,14 @@
     return 'food_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
   }
 
+  function generateMealId() {
+    return 'meal_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+  }
+
+  function generateEntryId() {
+    return Date.now() + Math.random();
+  }
+
   function getStapleFoods() {
     return profile.foods.filter(f => f.isStaple);
   }
@@ -182,6 +267,234 @@
       .filter(f => f.lastUsedAt > 0)
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
       .slice(0, RECENT_FOODS_LIMIT);
+  }
+
+  function foodBasis(food) {
+    const u = UNIT_LABELS[food.unit] || food.unit;
+    return `${food.refQty} ${u} = ${num(food.cal)} kcal · ${round1(food.protein)} g protein`;
+  }
+
+  // ---------- Meal drafts ----------
+  function ensureMealsArray() {
+    if (!profile.meals || !Array.isArray(profile.meals)) profile.meals = [];
+  }
+
+  function persistMealDraftLocal() {
+    try {
+      if (!mealDraft) sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      else sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+        meal: currentMeal,
+        items: mealDraft.items,
+        name: mealDraft.name || ''
+      }));
+    } catch (e) { /* ignore quota / private mode */ }
+  }
+
+  function restoreMealDraftLocal() {
+    try {
+      const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.items) || !parsed.items.length) return;
+      mealDraft = { items: parsed.items, name: parsed.name || '' };
+      if (MEAL_ORDER.includes(parsed.meal)) currentMeal = parsed.meal;
+    } catch (e) {
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+    }
+  }
+
+  function startMealDraft(opts) {
+    opts = opts || {};
+    if (!mealDraft) mealDraft = { items: opts.items ? opts.items.slice() : [], name: opts.name || '' };
+    else if (opts.items) {
+      mealDraft.items = opts.items.slice();
+      mealDraft.name = opts.name || mealDraft.name || '';
+    }
+    logEvent('meal_draft_started', { itemCount: mealDraft.items.length, fromSaved: !!opts.fromSaved });
+    persistMealDraftLocal();
+    renderMealDraft();
+    renderDraftBanner();
+  }
+
+  function cancelMealDraft() {
+    mealDraft = null;
+    qtyEditorReplaceDraftId = null;
+    persistMealDraftLocal();
+    $('draft-name').value = '';
+    renderMealDraft();
+    renderDraftBanner();
+  }
+
+  function draftNutrition(item) {
+    const lib = item.foodId ? findFoodById(item.foodId) : null;
+    if (lib) return computeNutrition(lib, item.qty);
+    return { cal: item.cal, protein: item.protein };
+  }
+
+  function foodForDraftItem(item) {
+    const lib = item.foodId ? findFoodById(item.foodId) : null;
+    if (lib) return lib;
+    return {
+      id: item.foodId || generateFoodId(),
+      name: item.name,
+      brand: item.brand || '',
+      unit: item.unit,
+      refQty: item.qty,
+      cal: item.cal,
+      protein: item.protein,
+      lastQty: item.qty
+    };
+  }
+
+  function addOrReplaceDraftItem(food, qty, replaceId) {
+    const { cal, protein } = computeNutrition(food, qty);
+    const next = {
+      id: replaceId || generateEntryId(),
+      foodId: food.id,
+      name: food.name,
+      brand: food.brand || '',
+      qty,
+      unit: food.unit,
+      cal,
+      protein
+    };
+    if (!mealDraft) mealDraft = { items: [], name: '' };
+    if (replaceId) {
+      const idx = mealDraft.items.findIndex(i => i.id === replaceId);
+      if (idx >= 0) mealDraft.items[idx] = next;
+      else mealDraft.items.push(next);
+    } else {
+      mealDraft.items.push(next);
+    }
+    persistMealDraftLocal();
+    renderMealDraft();
+    renderDraftBanner();
+  }
+
+  function removeDraftItem(id) {
+    if (!mealDraft) return;
+    mealDraft.items = mealDraft.items.filter(i => i.id !== id);
+    persistMealDraftLocal();
+    renderMealDraft();
+    renderDraftBanner();
+  }
+
+  function savedMealTotals(meal) {
+    return meal.items.reduce((acc, item) => {
+      const n = draftNutrition(item);
+      acc.cal += n.cal;
+      acc.protein += n.protein;
+      return acc;
+    }, { cal: 0, protein: 0 });
+  }
+
+  function copyMealItems(items) {
+    return items.map(item => {
+      const n = draftNutrition(item);
+      return {
+        id: generateEntryId(),
+        foodId: item.foodId,
+        name: item.name,
+        brand: item.brand || '',
+        qty: item.qty,
+        unit: item.unit,
+        cal: n.cal,
+        protein: n.protein
+      };
+    });
+  }
+
+  function loadSavedMeal(meal) {
+    startMealDraft({
+      items: copyMealItems(meal.items),
+      name: meal.name,
+      fromSaved: true
+    });
+    $('draft-name').value = meal.name;
+    setSheetView('builder');
+    snack('Loaded — change any amount, then log it');
+  }
+
+  function saveMealFromDraft() {
+    if (!mealDraft || !mealDraft.items.length) {
+      snack('Add a food first');
+      return;
+    }
+    const name = ($('draft-name').value || '').trim();
+    if (!name) {
+      snack('Name the meal to save it');
+      $('draft-name').focus();
+      return;
+    }
+    ensureMealsArray();
+    const existing = profile.meals.find(m => m.name.toLowerCase() === name.toLowerCase());
+    const payload = {
+      id: existing ? existing.id : generateMealId(),
+      name,
+      items: copyMealItems(mealDraft.items),
+      lastUsedAt: Date.now()
+    };
+    if (existing) {
+      const idx = profile.meals.indexOf(existing);
+      profile.meals[idx] = payload;
+    } else {
+      profile.meals.push(payload);
+    }
+    mealDraft.name = name;
+    persistMealDraftLocal();
+    storageSet('profile', profile);
+    renderUsuals();
+    renderMealManageList();
+    logEvent('meal_saved', { itemCount: payload.items.length, updated: !!existing });
+    snack(existing ? `${name} updated` : `${name} saved`);
+  }
+
+  function logMealDraft() {
+    if (!mealDraft || !mealDraft.items.length) {
+      snack('Add a food first');
+      return;
+    }
+    const ids = [];
+    mealDraft.items.forEach(item => {
+      const n = draftNutrition(item);
+      const entry = {
+        id: generateEntryId(),
+        name: item.name,
+        cal: n.cal,
+        protein: n.protein,
+        meal: currentMeal,
+        qty: item.qty,
+        unit: item.unit
+      };
+      if (item.foodId) entry.foodId = item.foodId;
+      day.foods.push(entry);
+      ids.push(entry.id);
+
+      const lib = item.foodId ? findFoodById(item.foodId) : null;
+      if (lib) {
+        lib.lastQty = item.qty;
+        lib.lastUsedAt = Date.now();
+      }
+    });
+
+    const name = ($('draft-name').value || '').trim();
+    ensureMealsArray();
+    if (name) {
+      const existing = profile.meals.find(m => m.name.toLowerCase() === name.toLowerCase());
+      if (existing) existing.lastUsedAt = Date.now();
+    }
+
+    const count = mealDraft.items.length;
+    logEvent('meal_logged', { meal: currentMeal, itemCount: count });
+    lastAction = { type: 'added', ids };
+    cancelMealDraft();
+    storageSet('profile', profile);
+    renderToday();
+    persistDay();
+    closeLogSheet();
+    snack(`${count} ${plural(count, 'food', 'foods')} · ${MEAL_LABELS[currentMeal]}`, [
+      { label: 'Undo', fn: undoLast }
+    ]);
   }
 
   // ---------- Migration ----------
@@ -282,332 +595,357 @@
     }
 
     if (!p.foods.length) {
-      p.foods = defaultProfile().foods;
+      p.foods = seedFoods();
       migrated = true;
     }
 
     return migrated;
   }
 
-  // ---------- Rendering: Today ----------
+  // ---------- Today: header ----------
   function currentCalorieTarget() {
     return day.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
   }
 
-  function renderMealPills() {
-    document.querySelectorAll('.meal-pill').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.meal === currentMeal);
+  function renderHeader() {
+    const streak = computeStreak(profile.loggedDates);
+    $('streak-num').textContent = streak;
+    $('streak-plural').textContent = streak === 1 ? '' : 's';
+    $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
+    $('you-name').textContent = profile.name || 'You';
+  }
+
+  // ---------- Today: balance ----------
+  function renderDayMode() {
+    document.querySelectorAll('.seg-btn[data-daymode]').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.daymode === day.dayMode);
     });
   }
 
-  function renderPresets() {
-    const wrap = document.getElementById('preset-chips');
-    if (!wrap) return;
-    wrap.innerHTML = '';
-    const staples = getStapleFoods();
-    const showAll = presetsExpanded || staples.length <= PRESET_VISIBLE_LIMIT;
-    const visible = showAll ? staples : staples.slice(0, PRESET_VISIBLE_LIMIT);
-
-    visible.forEach((food) => {
-      const chip = document.createElement('button');
-      chip.className = 'chip';
-      chip.type = 'button';
-      chip.textContent = food.name + (food.brand ? ` (${food.brand})` : '');
-      chip.addEventListener('click', () => openQtyEditor(food));
-      wrap.appendChild(chip);
-    });
-
-    if (staples.length > PRESET_VISIBLE_LIMIT) {
-      const toggle = document.createElement('button');
-      toggle.className = 'chip load-more';
-      toggle.type = 'button';
-      toggle.textContent = showAll ? 'Show less' : `+${staples.length - PRESET_VISIBLE_LIMIT} more`;
-      toggle.addEventListener('click', () => {
-        presetsExpanded = !presetsExpanded;
-        renderPresets();
-      });
-      wrap.appendChild(toggle);
-    }
-  }
-
-  // ---------- Recent Foods ----------
-  function renderRecentFoods() {
-    const section = document.getElementById('recent-foods-section');
-    const list = document.getElementById('recent-foods-list');
-    const recents = getRecentFoods();
-
-    if (!recents.length) {
-      section.style.display = 'none';
+  function animateNumber(el, from, to) {
+    if (reduceMotion() || from == null || from === to) {
+      el.textContent = num(to);
       return;
     }
-
-    section.style.display = 'block';
-    list.innerHTML = '';
-    recents.forEach(food => {
-      const qty = food.lastQty || food.refQty;
-      const { cal, protein } = computeNutrition(food, qty);
-      const row = document.createElement('div');
-      row.className = 'recent-food-row';
-      row.innerHTML = `
-        <div class="recent-food-info">
-          <div class="recent-food-name">${escapeHtml(food.name)}${food.brand ? ' <span style="color:var(--ink-faint);">(' + escapeHtml(food.brand) + ')</span>' : ''}</div>
-          <div class="recent-food-meta">${cal} kcal · ${protein}g protein</div>
-        </div>
-        <span class="recent-food-qty">${qty}${UNIT_LABELS[food.unit]}</span>`;
-      row.addEventListener('click', () => openQtyEditor(food));
-      list.appendChild(row);
-    });
-  }
-
-  // ---------- Food search suggestions ----------
-  function renderFoodSuggestions() {
-    const list = document.getElementById('food-suggestions');
-    if (!list) return;
-    const seen = new Set();
-    list.innerHTML = '';
-    profile.foods.forEach(f => {
-      const key = f.name.toLowerCase() + '||' + (f.brand || '').toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      const opt = document.createElement('option');
-      opt.value = f.brand ? `${f.name} (${f.brand})` : f.name;
-      list.appendChild(opt);
-    });
-  }
-
-  // ---------- Quantity Editor Overlay ----------
-  let qtyEditorFood = null;
-
-  function openQtyEditor(food) {
-    qtyEditorFood = food;
-    const qty = food.lastQty || food.refQty;
-    const unitLabel = UNIT_LABELS[food.unit] || food.unit;
-
-    logEvent('qty_editor_opened', { foodName: food.name, prefilledQty: qty, unit: food.unit });
-
-    document.getElementById('qty-editor-food-name').textContent = food.name;
-    const brandEl = document.getElementById('qty-editor-brand');
-    brandEl.textContent = food.brand || '';
-    brandEl.style.display = food.brand ? 'block' : 'none';
-
-    document.getElementById('qty-editor-basis').textContent =
-      `${food.refQty}${unitLabel} = ${food.cal} kcal / ${food.protein}g protein`;
-
-    const input = document.getElementById('qty-editor-input');
-    input.value = qty;
-    document.getElementById('qty-editor-unit-label').textContent = unitLabel;
-
-    updateQtyPreview();
-    updateQtyAddButton();
-
-    document.getElementById('qty-editor-overlay').classList.add('show');
-    setTimeout(() => { input.select(); input.focus(); }, 80);
-  }
-
-  function closeQtyEditor() {
-    document.getElementById('qty-editor-overlay').classList.remove('show');
-    qtyEditorFood = null;
-  }
-
-  function updateQtyPreview() {
-    if (!qtyEditorFood) return;
-    const qty = parseFloat(document.getElementById('qty-editor-input').value) || 0;
-    const { cal, protein } = computeNutrition(qtyEditorFood, qty);
-    document.getElementById('qty-editor-preview').innerHTML =
-      `<span class="preview-cal">${cal} kcal</span> · <span class="preview-protein">${protein}g protein</span>`;
-  }
-
-  function updateQtyAddButton() {
-    document.getElementById('qty-editor-add-btn').textContent =
-      `Add to ${MEAL_LABELS[currentMeal]}`;
-  }
-
-  function qtyEditorStep(direction) {
-    const input = document.getElementById('qty-editor-input');
-    const step = STEP_SIZES[qtyEditorFood.unit] || 1;
-    let val = parseFloat(input.value) || 0;
-    val = Math.max(0, val + direction * step);
-    val = Math.round(val * 100) / 100;
-    input.value = val;
-    updateQtyPreview();
-  }
-
-  function qtyEditorConfirm() {
-    if (!qtyEditorFood) return;
-    const qty = parseFloat(document.getElementById('qty-editor-input').value);
-    if (!qty || qty <= 0) return;
-
-    const food = qtyEditorFood;
-    const { cal, protein } = computeNutrition(food, qty);
-    const prefilledQty = food.lastQty || food.refQty;
-
-    addFoodEntry(food.name, cal, protein, qty, food.unit, food.id);
-    logEvent('qty_editor_confirmed', { foodName: food.name, qtyChanged: qty !== prefilledQty, finalQty: qty });
-
-    food.lastQty = qty;
-    food.lastUsedAt = Date.now();
-    storageSet('profile', profile);
-
-    closeQtyEditor();
-    renderRecentFoods();
-    renderPresets();
-  }
-
-  // ---------- Nutrition stat display ----------
-  let nutritionViewMode = 'remaining';
-
-  function computeNutritionStat(kind, total, target) {
-    const over = total > target;
-    const diff = Math.abs(total - target);
-    const round1 = n => Math.round(n * 10) / 10;
-    const unit = kind === 'cal' ? 'kcal' : 'g';
-    const fmt = kind === 'cal' ? Math.round : round1;
-
-    let primaryText, primaryClass;
-    if (kind === 'cal') {
-      if (nutritionViewMode === 'remaining') {
-        primaryText = over ? `${fmt(diff)} ${unit} over` : `${fmt(diff)} ${unit} left`;
-      } else {
-        primaryText = over ? `${fmt(total)} ${unit} (+${fmt(diff)} over)` : `${fmt(total)} ${unit} consumed`;
-      }
-      primaryClass = over ? 'over' : '';
-    } else {
-      if (nutritionViewMode === 'remaining') {
-        primaryText = over ? `+${fmt(diff)}${unit} over target` : `${fmt(diff)}${unit} left`;
-      } else {
-        primaryText = over ? `${fmt(total)}${unit} (+${fmt(diff)}${unit} over)` : `${fmt(total)}${unit} consumed`;
-      }
-      primaryClass = over ? 'protein-over' : '';
+    const t0 = performance.now();
+    const dur = 420;
+    function frame(now) {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = num(from + (to - from) * eased);
+      if (p < 1) requestAnimationFrame(frame);
     }
-
-    const caption = kind === 'cal'
-      ? `${Math.round(total)} / ${target} kcal`
-      : `${round1(total)} / ${target} g`;
-
-    return { primaryText, primaryClass, caption, over, barClass: kind === 'cal' ? (over ? 'over' : '') : (over ? 'protein-over' : '') };
+    requestAnimationFrame(frame);
   }
 
-  function renderToday() {
-    document.getElementById('day-mode').value = day.dayMode;
-
+  function renderBalance() {
     const totalCal = day.foods.reduce((s, f) => s + f.cal, 0);
     const totalProtein = day.foods.reduce((s, f) => s + f.protein, 0);
     const calTarget = currentCalorieTarget();
     const proteinTarget = profile.proteinTarget;
+    const left = calTarget - totalCal;
+    const over = left < 0;
 
-    const calStat = computeNutritionStat('cal', totalCal, calTarget);
-    const proteinStat = computeNutritionStat('protein', totalProtein, proteinTarget);
+    const amountEl = $('balance-amount');
+    const shown = balanceView === 'spent' ? totalCal : Math.abs(left);
+    animateNumber(amountEl, displayedBalanceView === balanceView ? displayedBalance : null, shown);
+    displayedBalance = shown;
+    displayedBalanceView = balanceView;
+    amountEl.classList.toggle('is-over', balanceView === 'left' && over);
 
-    const calTextEl = document.getElementById('cal-text');
-    const proteinTextEl = document.getElementById('protein-text');
-    calTextEl.textContent = calStat.primaryText;
-    proteinTextEl.textContent = proteinStat.primaryText;
-    calTextEl.className = 'value' + (calStat.primaryClass ? ' ' + calStat.primaryClass : '');
-    proteinTextEl.className = 'value' + (proteinStat.primaryClass ? ' ' + proteinStat.primaryClass : '');
-    document.getElementById('cal-caption').textContent = calStat.caption;
-    document.getElementById('protein-caption').textContent = proteinStat.caption;
-
-    const calBarEl = document.getElementById('cal-bar');
-    const proteinBarEl = document.getElementById('protein-bar');
-    calBarEl.style.width = Math.min((totalCal / calTarget) * 100, 100) + '%';
-    proteinBarEl.style.width = Math.min((totalProtein / proteinTarget) * 100, 100) + '%';
-    calBarEl.className = 'bar-fill amber' + (calStat.barClass ? ' ' + calStat.barClass : '');
-    proteinBarEl.className = 'bar-fill sage' + (proteinStat.barClass ? ' ' + proteinStat.barClass : '');
-
-    const foodListEl = document.getElementById('food-list');
-    foodListEl.innerHTML = '';
-    if (!day.foods.length) {
-      foodListEl.innerHTML = '<p class="empty-state">No meals logged yet. Tap a staple or search for a food.</p>';
+    if (balanceView === 'spent') {
+      $('balance-sub').textContent = `kcal spent of ${num(calTarget)}`;
+    } else if (over) {
+      $('balance-sub').textContent = `kcal over your ${num(calTarget)} allowance`;
+    } else if (!day.foods.length) {
+      $('balance-sub').textContent = `kcal to spend today`;
     } else {
-      const groups = groupFoodsByMeal(day.foods);
-      MEAL_ORDER.forEach(m => {
-        if (!groups[m].length) return;
-        const label = document.createElement('div');
-        label.className = 'meal-group-label';
-        label.textContent = MEAL_LABELS[m];
-        foodListEl.appendChild(label);
-        groups[m].forEach(f => {
-          const row = document.createElement('div');
-          row.className = 'entry';
-          const qtyTxt = (f.qty != null && f.unit) ? ` <span class="qty-tag">${f.qty}${UNIT_LABELS[f.unit] || ''}</span>` : '';
-          row.innerHTML = `<span class="name">${escapeHtml(f.name)}${qtyTxt}</span>
-            <span class="meta">${f.cal}k / ${f.protein}p</span>
-            <button class="del-x" data-id="${f.id}" aria-label="Delete">✕</button>`;
-          row.querySelector('.del-x').addEventListener('click', () => deleteFood(f.id));
-          foodListEl.appendChild(row);
-        });
-      });
+      $('balance-sub').textContent = `kcal left of ${num(calTarget)}`;
     }
+    $('balance-view-toggle').textContent = balanceView === 'spent' ? 'Show left' : 'Show spent';
 
-    const formGroup = document.getElementById('checkin-form-group');
-    const lockedGroup = document.getElementById('checkin-locked');
-    if (day.checkinDone) {
-      let parts = [];
-      if (day.weight != null) parts.push(`${day.weight} kg`);
-      if (day.sleep != null) parts.push(`${day.sleep} hrs sleep`);
-      document.getElementById('checkin-locked-text').textContent = parts.length ? parts.join(' · ') : 'Logged';
-      formGroup.style.display = 'none';
-      lockedGroup.style.display = 'block';
+    const calBar = $('cal-bar');
+    calBar.style.width = Math.min((totalCal / calTarget) * 100, 100) + '%';
+    calBar.classList.toggle('is-over', over);
+
+    $('protein-value').textContent = `${round1(totalProtein)} / ${proteinTarget} g`;
+    const pBar = $('protein-bar');
+    pBar.style.width = Math.min((totalProtein / proteinTarget) * 100, 100) + '%';
+
+    const noteEl = $('protein-note');
+    const pLeft = proteinTarget - totalProtein;
+    if (totalProtein >= proteinTarget) {
+      noteEl.textContent = pLeft < 0 ? `Target met, ${round1(-pLeft)} g over` : 'Target met';
+      noteEl.classList.add('is-hit');
     } else {
-      formGroup.style.display = 'block';
-      lockedGroup.style.display = 'none';
+      noteEl.textContent = `${round1(pLeft)} g to go`;
+      noteEl.classList.remove('is-hit');
     }
   }
 
-  function renderTrain() {
-    const el = document.getElementById('workout-list');
-    el.innerHTML = '';
-    if (!day.workouts.length) {
-      el.innerHTML = '<p class="empty-state">No training logged yet today.</p>';
+  // ---------- Today: usuals ----------
+  function renderUsuals() {
+    const grid = $('usuals-grid');
+    grid.innerHTML = '';
+    ensureMealsArray();
+
+    const staples = getStapleFoods();
+    const meals = profile.meals.slice();
+    const tiles = staples.map(f => ({ kind: 'food', food: f }))
+      .concat(meals.map(m => ({ kind: 'meal', meal: m })));
+
+    if (!tiles.length) {
+      const invite = document.createElement('button');
+      invite.className = 'usual is-add';
+      invite.type = 'button';
+      invite.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg><span>Add your first usual</span>';
+      invite.addEventListener('click', openFoodLibrary);
+      grid.appendChild(invite);
       return;
     }
+
+    const showAll = usualsExpanded || tiles.length <= USUALS_VISIBLE_LIMIT;
+    const visible = showAll ? tiles : tiles.slice(0, USUALS_VISIBLE_LIMIT);
+
+    visible.forEach(t => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (t.kind === 'food') {
+        const food = t.food;
+        const qty = food.lastQty || food.refQty;
+        const n = computeNutrition(food, qty);
+        btn.className = 'usual';
+        btn.innerHTML = `<span class="usual-qty">${qty} ${UNIT_LABELS[food.unit] || food.unit}</span>
+          <span class="usual-name">${escapeHtml(food.name)}</span>
+          <span class="usual-macros">${num(n.cal)} · ${round1(n.protein)} g</span>`;
+        btn.setAttribute('aria-label', `Log ${food.name}, ${qty} ${UNIT_WORDS[food.unit] || food.unit}`);
+        btn.addEventListener('click', () => logUsualFood(food));
+      } else {
+        const meal = t.meal;
+        const tot = savedMealTotals(meal);
+        btn.className = 'usual is-meal';
+        btn.innerHTML = `<span class="usual-qty">${meal.items.length} ${plural(meal.items.length, 'food', 'foods')}</span>
+          <span class="usual-name">${escapeHtml(meal.name)}</span>
+          <span class="usual-macros">${num(tot.cal)} · ${round1(tot.protein)} g</span>`;
+        btn.setAttribute('aria-label', `Log the meal ${meal.name}`);
+        btn.addEventListener('click', () => logSavedMeal(meal));
+      }
+      grid.appendChild(btn);
+    });
+
+    if (tiles.length > USUALS_VISIBLE_LIMIT) {
+      const more = document.createElement('button');
+      more.className = 'usual is-add';
+      more.type = 'button';
+      more.innerHTML = `<span>${showAll ? 'Show fewer' : '+' + (tiles.length - USUALS_VISIBLE_LIMIT) + ' more'}</span>`;
+      more.addEventListener('click', () => { usualsExpanded = !usualsExpanded; renderUsuals(); });
+      grid.appendChild(more);
+    }
+  }
+
+  function openFoodLibrary() {
+    switchTab('you');
+    openFold('fold-foods');
+    setTimeout(() => $('fold-foods').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }), 60);
+  }
+
+  // ---------- Today: the ledger ----------
+  function ledgerHtml(dayObj, calTarget, deletable) {
+    const foods = dayObj.foods || [];
+    let running = calTarget;
+    let html = `<div class="led-row is-open"><div class="led-main"><span class="led-name">Allowance</span></div>`
+      + `<span class="led-amt"></span><span class="led-bal">${num(calTarget)}</span><span></span></div>`;
+
+    const groups = groupFoodsByMeal(foods);
+    MEAL_ORDER.forEach(m => {
+      if (!groups[m].length) return;
+      html += `<div class="led-group">${MEAL_LABELS[m]}</div>`;
+      groups[m].forEach(f => {
+        running -= f.cal;
+        const qtyTag = (f.qty != null && f.unit)
+          ? ` <span class="qty-tag">${f.qty} ${UNIT_LABELS[f.unit] || f.unit}</span>` : '';
+        const del = deletable
+          ? `<button class="led-del" type="button" data-entry="${f.id}" aria-label="Remove ${escapeHtml(f.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/></svg></button>`
+          : '<span></span>';
+        html += `<div class="led-row"><div class="led-main">`
+          + `<span class="led-name">${escapeHtml(f.name)}${qtyTag}</span>`
+          + `<span class="led-sub">${round1(f.protein)} g protein</span></div>`
+          + `<span class="led-amt">−${num(f.cal)}</span>`
+          + `<span class="led-bal">${num(running)}</span>${del}</div>`;
+      });
+    });
+
+    html += `<div class="led-row is-close"><div class="led-main"><span class="led-name">Balance left</span></div>`
+      + `<span class="led-amt"></span><span class="led-bal${running < 0 ? ' is-over' : ''}">${num(running)}</span><span></span></div>`;
+    return html;
+  }
+
+  function renderLedger() {
+    const el = $('ledger');
+    const totalCal = day.foods.reduce((s, f) => s + f.cal, 0);
+    const count = day.foods.length;
+
+    $('ledger-count').textContent = count
+      ? `${num(totalCal)} kcal · ${count} ${plural(count, 'entry', 'entries')}`
+      : '';
+
+    if (!count) {
+      el.innerHTML = '<p class="empty"><strong>Nothing logged yet</strong>Tap a usual above, or use the Log button.</p>';
+      return;
+    }
+
+    el.innerHTML = ledgerHtml(day, currentCalorieTarget(), true);
+    el.querySelectorAll('.led-del').forEach(btn => {
+      btn.addEventListener('click', () => removeEntry(parseFloat(btn.dataset.entry)));
+    });
+  }
+
+  // ---------- Today: training and check-in ----------
+  function renderTrain() {
+    const el = $('workout-list');
+    el.innerHTML = '';
+    if (!day.workouts.length) return;
     day.workouts.forEach(w => {
       const row = document.createElement('div');
-      row.className = 'entry';
-      row.innerHTML = `<span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span>
-        <button class="del-x" data-id="${w.id}" aria-label="Delete">✕</button>`;
-      row.querySelector('.del-x').addEventListener('click', () => deleteWorkout(w.id));
+      row.className = 'row';
+      row.innerHTML = `<div class="row-main">
+          <span class="row-name">${escapeHtml(w.name)}</span>
+          <span class="row-sub">${escapeHtml(w.details)}</span>
+        </div>
+        <div class="row-actions"><button class="danger-btn" type="button">Remove</button></div>`;
+      row.querySelector('.danger-btn').addEventListener('click', () => deleteWorkout(w.id));
       el.appendChild(row);
     });
   }
 
-  function greetingForNow() {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good Morning';
-    if (h < 17) return 'Good Afternoon';
-    if (h < 21) return 'Good Evening';
-    return 'Good Night';
+  function renderCheckin() {
+    const form = $('checkin-form');
+    const done = $('checkin-done');
+    if (day.checkinDone) {
+      const parts = [];
+      if (day.weight != null) parts.push(`${day.weight} kg`);
+      if (day.sleep != null) parts.push(`${day.sleep} ${plural(day.sleep, 'hour', 'hours')} sleep`);
+      $('checkin-done-text').textContent = parts.length ? parts.join(' · ') : 'Logged';
+      form.hidden = true;
+      done.hidden = false;
+    } else {
+      form.hidden = false;
+      done.hidden = true;
+    }
   }
 
-  function renderHeader() {
-    document.getElementById('header-greeting-sub').textContent = greetingForNow();
-    document.getElementById('header-name').textContent = profile.name || 'You';
-    document.getElementById('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
-    document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
+  function renderToday() {
+    renderDayMode();
+    renderBalance();
+    renderUsuals();
+    renderLedger();
+    renderTrain();
+    renderCheckin();
   }
 
-  function escapeHtml(str) {
-    const d = document.createElement('div');
-    d.textContent = str;
-    return d.innerHTML;
-  }
-
-  // ---------- Actions: Food ----------
-  function addFoodEntry(name, cal, protein, qty, unit, foodId) {
-    const entry = { id: Date.now() + Math.random(), name, cal, protein, meal: currentMeal };
-    if (qty != null && unit) { entry.qty = qty; entry.unit = unit; }
-    if (foodId) { entry.foodId = foodId; }
+  // ---------- Logging actions ----------
+  function pushEntry(food, qty) {
+    const n = computeNutrition(food, qty);
+    const entry = {
+      id: generateEntryId(),
+      name: food.name,
+      cal: n.cal,
+      protein: n.protein,
+      meal: currentMeal,
+      qty,
+      unit: food.unit
+    };
+    if (food.id) entry.foodId = food.id;
     day.foods.push(entry);
-    renderToday();
-    persistDay();
-    logEvent('food_logged', { meal: currentMeal, hasQty: qty != null, isNewFood: !foodId });
-    toast(`Logged to ${MEAL_LABELS[currentMeal]}`);
+    return entry;
   }
 
-  function deleteFood(id) {
-    day.foods = day.foods.filter(f => f.id !== id);
+  function logUsualFood(food) {
+    const qty = food.lastQty || food.refQty;
+    const entry = pushEntry(food, qty);
+    food.lastUsedAt = Date.now();
+    food.lastQty = qty;
+    lastAction = { type: 'added', ids: [entry.id] };
+    storageSet('profile', profile);
     renderToday();
     persistDay();
+    logEvent('food_logged', { meal: currentMeal, source: 'usual', hasQty: true, isNewFood: false });
+    snack(`${food.name} · ${MEAL_LABELS[currentMeal]}`, [
+      { label: 'Adjust', fn: () => adjustEntry(entry.id) },
+      { label: 'Undo', fn: undoLast }
+    ]);
+  }
+
+  function logSavedMeal(meal) {
+    const items = copyMealItems(meal.items);
+    const ids = [];
+    items.forEach(item => {
+      const entry = {
+        id: generateEntryId(),
+        name: item.name,
+        cal: item.cal,
+        protein: item.protein,
+        meal: currentMeal,
+        qty: item.qty,
+        unit: item.unit
+      };
+      if (item.foodId) entry.foodId = item.foodId;
+      day.foods.push(entry);
+      ids.push(entry.id);
+      const lib = item.foodId ? findFoodById(item.foodId) : null;
+      if (lib) { lib.lastQty = item.qty; lib.lastUsedAt = Date.now(); }
+    });
+    meal.lastUsedAt = Date.now();
+    lastAction = { type: 'added', ids };
+    storageSet('profile', profile);
+    renderToday();
+    persistDay();
+    logEvent('meal_logged', { meal: currentMeal, itemCount: items.length, source: 'usual' });
+    snack(`${meal.name} · ${MEAL_LABELS[currentMeal]}`, [
+      { label: 'Undo', fn: undoLast }
+    ]);
+  }
+
+  function removeEntry(id) {
+    const idx = day.foods.findIndex(f => f.id === id);
+    if (idx < 0) return;
+    const entry = day.foods[idx];
+    day.foods.splice(idx, 1);
+    lastAction = { type: 'removed', items: [{ entry, index: idx }] };
+    renderToday();
+    persistDay();
+    snack(`Removed ${entry.name}`, [{ label: 'Undo', fn: undoLast }]);
+  }
+
+  function undoLast() {
+    if (!lastAction) return;
+    if (lastAction.type === 'added') {
+      const set = new Set(lastAction.ids);
+      day.foods = day.foods.filter(f => !set.has(f.id));
+      snack('Removed again');
+    } else if (lastAction.type === 'removed') {
+      lastAction.items.forEach(it => {
+        const at = Math.min(it.index, day.foods.length);
+        day.foods.splice(at, 0, it.entry);
+      });
+      snack('Put back');
+    }
+    lastAction = null;
+    renderToday();
+    persistDay();
+    logEvent('undo_used');
+  }
+
+  function adjustEntry(id) {
+    const entry = day.foods.find(f => f.id === id);
+    if (!entry) return;
+    const food = entry.foodId ? findFoodById(entry.foodId) : null;
+    const basis = food || {
+      id: null, name: entry.name, brand: '', unit: entry.unit || 'g',
+      refQty: entry.qty || 1, cal: entry.cal, protein: entry.protein, lastQty: entry.qty
+    };
+    openLogSheet({ silent: true });
+    openQty(basis, { initialQty: entry.qty != null ? entry.qty : basis.refQty, replaceEntryId: id });
   }
 
   function deleteWorkout(id) {
@@ -616,22 +954,412 @@
     persistDay();
   }
 
+  // ---------- Log sheet ----------
+  function openLogSheet(opts) {
+    opts = opts || {};
+    $('log-sheet').hidden = false;
+    $('teach-panel').hidden = true;
+    renderMealSeg();
+    renderDraftBanner();
+    if (!opts.silent) {
+      $('food-search').value = '';
+      $('search-clear').hidden = true;
+      renderSearchResults('');
+      setSheetView(mealDraft && mealDraft.items.length ? 'builder' : 'browse');
+      logEvent('log_sheet_opened');
+    }
+  }
+
+  function closeLogSheet() {
+    $('log-sheet').hidden = true;
+    $('teach-panel').hidden = true;
+    qtyFood = null;
+    qtyReplaceEntryId = null;
+  }
+
+  function setSheetView(v) {
+    sheetView = v;
+    $('view-browse').hidden = v !== 'browse';
+    $('view-qty').hidden = v !== 'quantity';
+    $('view-builder').hidden = v !== 'builder';
+    const sheet = document.querySelector('#log-sheet .sheet');
+    if (sheet) sheet.scrollTop = 0;
+    if (v === 'builder') renderMealDraft();
+  }
+
+  function renderMealSeg() {
+    document.querySelectorAll('.seg-btn[data-meal]').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.meal === currentMeal);
+    });
+    $('draft-log-btn').textContent = `Log ${MEAL_LABELS[currentMeal]}`;
+    $('builder-label').textContent = `Building ${MEAL_LABELS[currentMeal]}`;
+  }
+
+  function renderDraftBanner() {
+    const banner = $('draft-banner');
+    const buildBtn = $('build-meal-btn');
+    if (!mealDraft) {
+      banner.hidden = true;
+      buildBtn.hidden = false;
+      return;
+    }
+    const t = mealDraft.items.reduce((acc, i) => {
+      const n = draftNutrition(i);
+      acc.cal += n.cal;
+      return acc;
+    }, { cal: 0 });
+    const c = mealDraft.items.length;
+    banner.hidden = false;
+    banner.innerHTML = `<b>Building ${MEAL_LABELS[currentMeal]}</b> — ${c} ${plural(c, 'food', 'foods')}, ${num(t.cal)} kcal. Tap to finish.`;
+    buildBtn.hidden = true;
+  }
+
+  // ---------- Search ----------
+  function resultRow(name, sub, onClick, aria) {
+    const btn = document.createElement('button');
+    btn.className = 'row row-btn';
+    btn.type = 'button';
+    btn.innerHTML = `<div class="row-main">
+        <span class="row-name">${name}</span>
+        <span class="row-sub">${sub}</span>
+      </div>
+      <svg class="chev-r" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    if (aria) btn.setAttribute('aria-label', aria);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function foodResultRow(food) {
+    const qty = food.lastQty || food.refQty;
+    const n = computeNutrition(food, qty);
+    const nameHtml = escapeHtml(food.name) + (food.brand ? ` <span class="qty-tag">${escapeHtml(food.brand)}</span>` : '');
+    const sub = `${qty} ${UNIT_LABELS[food.unit] || food.unit} · ${num(n.cal)} kcal · ${round1(n.protein)} g protein`;
+    return resultRow(nameHtml, sub, () => openQty(food), `${food.name}, usually ${qty} ${UNIT_WORDS[food.unit] || food.unit}`);
+  }
+
+  function mealResultRow(meal) {
+    const t = savedMealTotals(meal);
+    const sub = `${meal.items.length} ${plural(meal.items.length, 'food', 'foods')} · ${num(t.cal)} kcal · ${round1(t.protein)} g protein`;
+    return resultRow(escapeHtml(meal.name), sub, () => loadSavedMeal(meal), `Open the meal ${meal.name}`);
+  }
+
+  function groupLabel(text) {
+    const s = document.createElement('span');
+    s.className = 'res-group';
+    s.textContent = text;
+    return s;
+  }
+
+  function renderSearchResults(query) {
+    const wrap = $('search-results');
+    wrap.innerHTML = '';
+    ensureMealsArray();
+    const q = (query || '').trim().toLowerCase();
+
+    if (!q) {
+      const recents = getRecentFoods();
+      if (recents.length) {
+        wrap.appendChild(groupLabel('Recent'));
+        recents.forEach(f => wrap.appendChild(foodResultRow(f)));
+      }
+      const staples = getStapleFoods().filter(f => !recents.includes(f));
+      if (staples.length) {
+        wrap.appendChild(groupLabel('Your usuals'));
+        staples.forEach(f => wrap.appendChild(foodResultRow(f)));
+      }
+      if (profile.meals.length) {
+        wrap.appendChild(groupLabel('Saved meals'));
+        profile.meals.slice().sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
+          .forEach(m => wrap.appendChild(mealResultRow(m)));
+      }
+      if (!recents.length && !staples.length && !profile.meals.length) {
+        wrap.innerHTML = '<p class="empty"><strong>Your library is empty</strong>Type a food name to add it.</p>';
+      }
+      return;
+    }
+
+    const foods = profile.foods.filter(f =>
+      f.name.toLowerCase().indexOf(q) >= 0 || (f.brand || '').toLowerCase().indexOf(q) >= 0
+    );
+    const meals = profile.meals.filter(m => m.name.toLowerCase().indexOf(q) >= 0);
+
+    if (foods.length) {
+      wrap.appendChild(groupLabel(`${foods.length} ${plural(foods.length, 'food', 'foods')}`));
+      foods.forEach(f => wrap.appendChild(foodResultRow(f)));
+    }
+    if (meals.length) {
+      wrap.appendChild(groupLabel('Saved meals'));
+      meals.forEach(m => wrap.appendChild(mealResultRow(m)));
+    }
+
+    const teach = document.createElement('button');
+    teach.className = 'teach-row';
+    teach.type = 'button';
+    teach.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+      <span class="teach-row-text"><b>Teach it “${escapeHtml(query.trim())}”</b>
+        <span class="teach-row-sub">${foods.length || meals.length ? 'Not what you meant? Add it as a new food.' : 'Nothing matched. Add it once, log it in one tap after.'}</span></span>`;
+    teach.addEventListener('click', () => openTeach(query.trim()));
+    wrap.appendChild(teach);
+  }
+
+  function openTeach(name) {
+    $('teach-food-name').textContent = name;
+    $('teach-error').textContent = '';
+    $('teach-panel').hidden = false;
+    $('teach-save-btn').textContent = mealDraft ? 'Save and add to meal' : 'Save and log';
+    $('teach-ref-qty').focus();
+    logEvent('teach_opened');
+  }
+
+  function closeTeach() {
+    $('teach-panel').hidden = true;
+    ['teach-ref-qty', 'teach-cal', 'teach-protein', 'teach-brand'].forEach(id => $(id).value = '');
+    $('teach-error').textContent = '';
+  }
+
+  function saveTaughtFood() {
+    const name = $('teach-food-name').textContent.trim();
+    const refQty = parseFloat($('teach-ref-qty').value);
+    const unit = $('teach-unit').value;
+    const cal = parseFloat($('teach-cal').value) || 0;
+    const protein = parseFloat($('teach-protein').value) || 0;
+    const brand = $('teach-brand').value.trim();
+    const err = $('teach-error');
+
+    if (!name) { err.textContent = 'Give the food a name first.'; return; }
+    if (!refQty || refQty <= 0) { err.textContent = 'Enter the amount these numbers are for.'; return; }
+    if (cal <= 0 && protein <= 0) { err.textContent = 'Enter calories, protein, or both.'; return; }
+
+    const newFood = {
+      id: generateFoodId(), name, brand, unit, refQty, cal, protein,
+      lastQty: refQty, lastUsedAt: 0, isStaple: false
+    };
+    profile.foods.push(newFood);
+    storageSet('profile', profile);
+    renderFoodManageList();
+
+    closeTeach();
+    $('food-search').value = '';
+    $('search-clear').hidden = true;
+    renderSearchResults('');
+    openQty(newFood);
+    logEvent('food_taught', { unit });
+  }
+
+  // ---------- Quantity view ----------
+  function qtyChipValues(food, current) {
+    let vals;
+    if (food.unit === 'piece') {
+      vals = [1, 2, 3, 4, 5, 6];
+    } else {
+      vals = [0.5, 1, 1.5, 2].map(m => Math.round(food.refQty * m));
+    }
+    if (current > 0) vals.push(current);
+    return Array.from(new Set(vals.filter(v => v > 0))).sort((a, b) => a - b).slice(0, 6);
+  }
+
+  function openQty(food, opts) {
+    opts = opts || {};
+    qtyFood = food;
+    qtyEditorReplaceDraftId = opts.replaceDraftId || null;
+    qtyReplaceEntryId = opts.replaceEntryId != null ? opts.replaceEntryId : null;
+    const qty = opts.initialQty != null ? opts.initialQty : (food.lastQty || food.refQty);
+
+    logEvent('qty_editor_opened', { foodName: food.name, prefilledQty: qty, unit: food.unit, mealDraft: !!mealDraft });
+
+    $('qty-food-name').textContent = food.name;
+    const brandEl = $('qty-brand');
+    brandEl.textContent = food.brand || '';
+    brandEl.hidden = !food.brand;
+    $('qty-basis').textContent = foodBasis(food);
+    $('qty-input').value = qty;
+    $('qty-unit').textContent = UNIT_LABELS[food.unit] || food.unit;
+
+    updateQtyView();
+    setSheetView('quantity');
+    if (!('ontouchstart' in window)) setTimeout(() => { $('qty-input').select(); }, 60);
+  }
+
+  function renderQtyChips(current) {
+    const wrap = $('qty-chips');
+    wrap.innerHTML = '';
+    qtyChipValues(qtyFood, current).forEach(v => {
+      const chip = document.createElement('button');
+      chip.className = 'qty-chip' + (v === current ? ' is-on' : '');
+      chip.type = 'button';
+      chip.textContent = `${v} ${UNIT_LABELS[qtyFood.unit] || qtyFood.unit}`;
+      chip.addEventListener('click', () => {
+        $('qty-input').value = v;
+        updateQtyView();
+      });
+      wrap.appendChild(chip);
+    });
+  }
+
+  function updateQtyView() {
+    if (!qtyFood) return;
+    const qty = parseFloat($('qty-input').value) || 0;
+    const n = computeNutrition(qtyFood, qty);
+    $('qty-cal').textContent = `${num(n.cal)} kcal`;
+    $('qty-protein').textContent = `${round1(n.protein)} g`;
+    renderQtyChips(qty);
+
+    const impactRow = $('qty-impact-row');
+    if (mealDraft && qtyReplaceEntryId == null) {
+      impactRow.hidden = true;
+    } else {
+      impactRow.hidden = false;
+      let logged = day.foods.reduce((s, f) => s + f.cal, 0);
+      if (qtyReplaceEntryId != null) {
+        const old = day.foods.find(f => f.id === qtyReplaceEntryId);
+        if (old) logged -= old.cal;
+      }
+      const after = currentCalorieTarget() - logged - n.cal;
+      const dd = $('qty-impact');
+      dd.textContent = after < 0 ? `${num(-after)} kcal over` : `${num(after)} kcal`;
+      dd.classList.toggle('is-over', after < 0);
+    }
+
+    const btn = $('qty-add');
+    if (qtyReplaceEntryId != null) btn.textContent = 'Update this entry';
+    else if (mealDraft) btn.textContent = qtyEditorReplaceDraftId ? 'Update in meal' : 'Add to meal';
+    else btn.textContent = `Add to ${MEAL_LABELS[currentMeal]}`;
+  }
+
+  function qtyStep(direction) {
+    if (!qtyFood) return;
+    const input = $('qty-input');
+    const step = STEP_SIZES[qtyFood.unit] || 1;
+    let val = parseFloat(input.value) || 0;
+    val = Math.max(0, val + direction * step);
+    input.value = Math.round(val * 100) / 100;
+    updateQtyView();
+  }
+
+  function qtyConfirm() {
+    if (!qtyFood) return;
+    const qty = parseFloat($('qty-input').value);
+    if (!qty || qty <= 0) { snack('Enter an amount above zero'); return; }
+
+    const food = qtyFood;
+    const n = computeNutrition(food, qty);
+    const prefilledQty = food.lastQty || food.refQty;
+
+    if (qtyReplaceEntryId != null) {
+      const entry = day.foods.find(f => f.id === qtyReplaceEntryId);
+      if (entry) {
+        entry.qty = qty;
+        entry.unit = food.unit;
+        entry.cal = n.cal;
+        entry.protein = n.protein;
+      }
+      if (food.id) {
+        food.lastQty = qty;
+        food.lastUsedAt = Date.now();
+        storageSet('profile', profile);
+      }
+      lastAction = null;
+      renderToday();
+      persistDay();
+      closeLogSheet();
+      snack(`${food.name} set to ${qty} ${UNIT_LABELS[food.unit] || food.unit}`);
+      logEvent('entry_adjusted', { foodName: food.name, finalQty: qty });
+      return;
+    }
+
+    if (mealDraft) {
+      addOrReplaceDraftItem(food, qty, qtyEditorReplaceDraftId);
+      logEvent('qty_editor_confirmed', { foodName: food.name, qtyChanged: qty !== prefilledQty, finalQty: qty, mealDraft: true });
+      food.lastQty = qty;
+      food.lastUsedAt = Date.now();
+      storageSet('profile', profile);
+      setSheetView('builder');
+      return;
+    }
+
+    const entry = pushEntry(food, qty);
+    food.lastQty = qty;
+    food.lastUsedAt = Date.now();
+    storageSet('profile', profile);
+    lastAction = { type: 'added', ids: [entry.id] };
+    renderToday();
+    persistDay();
+    closeLogSheet();
+    logEvent('qty_editor_confirmed', { foodName: food.name, qtyChanged: qty !== prefilledQty, finalQty: qty });
+    snack(`${food.name} · ${MEAL_LABELS[currentMeal]}`, [{ label: 'Undo', fn: undoLast }]);
+  }
+
+  // ---------- Builder view ----------
+  function renderMealDraft() {
+    const list = $('draft-list');
+    const totals = $('draft-totals');
+    if (!mealDraft) {
+      list.innerHTML = '';
+      totals.innerHTML = '';
+      return;
+    }
+
+    $('builder-label').textContent = `Building ${MEAL_LABELS[currentMeal]}`;
+    const nameEl = $('draft-name');
+    if (mealDraft.name && !nameEl.value) nameEl.value = mealDraft.name;
+
+    list.innerHTML = '';
+    if (!mealDraft.items.length) {
+      list.innerHTML = '<p class="empty"><strong>No foods in this meal yet</strong>Add one below. Nothing is logged until you tap Log.</p>';
+    } else {
+      mealDraft.items.forEach(item => {
+        const n = draftNutrition(item);
+        const row = document.createElement('div');
+        row.className = 'row';
+        const qtyTag = item.qty != null
+          ? ` <span class="qty-tag">${item.qty} ${UNIT_LABELS[item.unit] || item.unit}</span>` : '';
+        row.innerHTML = `<button class="row-main" type="button" style="background:none;border:none;padding:0;text-align:left;font-family:inherit;cursor:pointer;">
+            <span class="row-name">${escapeHtml(item.name)}${qtyTag}</span>
+            <span class="row-sub">${num(n.cal)} kcal · ${round1(n.protein)} g protein</span>
+          </button>
+          <div class="row-actions"><button class="danger-btn" type="button">Remove</button></div>`;
+        row.querySelector('.row-main').addEventListener('click', () => {
+          openQty(foodForDraftItem(item), { initialQty: item.qty, replaceDraftId: item.id });
+        });
+        row.querySelector('.danger-btn').addEventListener('click', () => removeDraftItem(item.id));
+        list.appendChild(row);
+      });
+    }
+
+    const t = mealDraft.items.reduce((acc, item) => {
+      const n = draftNutrition(item);
+      acc.cal += n.cal;
+      acc.protein += n.protein;
+      return acc;
+    }, { cal: 0, protein: 0 });
+    const after = currentCalorieTarget() - day.foods.reduce((s, f) => s + f.cal, 0) - t.cal;
+    totals.innerHTML = `
+      <div class="summary-row"><dt>Calories</dt><dd>${num(t.cal)} kcal</dd></div>
+      <div class="summary-row"><dt>Protein</dt><dd>${round1(t.protein)} g</dd></div>
+      <div class="summary-row is-total"><dt>Balance after</dt><dd${after < 0 ? ' class="is-over"' : ''}>${after < 0 ? num(-after) + ' kcal over' : num(after) + ' kcal'}</dd></div>`;
+
+    $('draft-log-btn').textContent = `Log ${MEAL_LABELS[currentMeal]}`;
+  }
+
   // ---------- History ----------
+  function renderHistoryView() {
+    $('history-days').hidden = historyView !== 'days';
+    $('history-trends').hidden = historyView !== 'trends';
+    document.querySelectorAll('.seg-btn[data-hview]').forEach(b => {
+      b.classList.toggle('is-on', b.dataset.hview === historyView);
+    });
+  }
+
   async function renderHistory() {
-    const el = document.getElementById('history-list');
-    el.innerHTML = '<p class="empty-state">Loading history…</p>';
+    const el = $('history-list');
+    if (!historyRows.length) el.innerHTML = '<p class="empty">Loading your record…</p>';
 
     try {
-      const { data: kvRows, error } = await sb
-        .from('ledger_kv')
-        .select('key, value')
-        .eq('user_id', currentUser.id)
-        .like('key', 'day:%');
+      const kvRows = await fetchDayRows();
 
-      if (error) throw error;
-
-      if (!kvRows || !kvRows.length) {
-        el.innerHTML = '<p class="empty-state">Nothing logged yet. Your history starts today.</p>';
+      if (!kvRows.length) {
+        el.innerHTML = '<p class="empty"><strong>Your record starts today</strong>Log something and it shows up here.</p>';
+        renderTrends();
         return;
       }
 
@@ -643,9 +1371,9 @@
         await storageSet('profile', profile);
       }
 
-      const sortedDates = [...combinedDates].reverse().slice(0, 14);
+      const sortedDates = [...combinedDates].reverse().slice(0, CHART_POINTS);
 
-      const rows = await Promise.all(sortedDates.map(async dk => {
+      historyRows = await Promise.all(sortedDates.map(async dk => {
         const found = kvRows.find(r => r.key === 'day:' + dk);
         const d = dk === todayKey ? day : (found ? found.value : (await storageGet('day:' + dk)) || defaultDay());
         historyCache[dk] = d;
@@ -656,158 +1384,312 @@
       }));
 
       el.innerHTML = '';
-      rows.forEach(r => {
-        const parts = r.dk.split('-');
-        const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-        const label = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+      historyRows.forEach(r => {
+        const label = dateFromKey(r.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
         const calPct = Math.min((r.cal / r.calTarget) * 100, 100);
         const proteinPct = Math.min((r.protein / profile.proteinTarget) * 100, 100);
 
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        row.setAttribute('role', 'button');
-        row.setAttribute('tabindex', '0');
+        const row = document.createElement('button');
+        row.className = 'hist-row';
+        row.type = 'button';
+        row.setAttribute('aria-label',
+          `${label}: ${num(r.cal)} of ${num(r.calTarget)} kcal, ${round1(r.protein)} of ${profile.proteinTarget} g protein${r.weight != null ? ', ' + r.weight + ' kg' : ''}`);
         row.innerHTML = `
-          <span class="history-date">${label}</span>
-          <span class="history-bars">
-            <span class="mini-bar-row"><span class="mini-bar-label">Cal</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${calPct}%;background:var(--amber);"></span></span></span>
-            <span class="mini-bar-row"><span class="mini-bar-label">Pro</span><span class="mini-bar-track"><span class="mini-bar-fill" style="width:${proteinPct}%;background:var(--sage);"></span></span></span>
+          <span class="hist-date">${r.dk === todayKey ? 'Today' : label}</span>
+          <span class="hist-bars">
+            <span class="mini"><span class="mini-label">Cal</span><span class="mini-track"><span class="mini-fill" style="width:${calPct}%;background:var(--brass);"></span></span></span>
+            <span class="mini"><span class="mini-label">Pro</span><span class="mini-track"><span class="mini-fill" style="width:${proteinPct}%;background:var(--mint);"></span></span></span>
           </span>
-          <span class="history-side">${r.weight != null ? r.weight + 'kg' : '—'}${r.workouts ? ' · ' + r.workouts + 'x' : ''}<span class="history-chevron">›</span></span>`;
+          <span class="hist-side">${r.weight != null ? r.weight + ' kg' : '—'}<span class="hist-side-sub">${num(r.cal)} kcal${r.workouts ? ' · ' + r.workouts + ' logged' : ''}</span></span>
+          <svg class="chev-r" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
         row.addEventListener('click', () => openDayDetail(r.dk));
-        row.addEventListener('keydown', e => { if (e.key === 'Enter') openDayDetail(r.dk); });
         el.appendChild(row);
       });
 
-      document.getElementById('streak-num').textContent = computeStreak(profile.loggedDates);
+      renderHeader();
+      renderTrends();
 
     } catch (e) {
       console.error('Failed to load history', e);
-      el.innerHTML = '<p class="empty-state">Failed to load history. Check connection.</p>';
+      el.innerHTML = '<p class="empty"><strong>Could not load your record</strong>Check your connection and open History again.</p>';
     }
   }
 
-  // ---------- Day detail sheet ----------
+  function renderTrends() {
+    const window7 = historyRows.slice(0, TREND_WINDOW);
+    const tiles = $('trend-tiles');
+
+    if (!window7.length) {
+      tiles.innerHTML = '';
+      $('weight-delta').textContent = '';
+      $('weight-chart').innerHTML = '<p class="empty"><strong>No days logged yet</strong>Trends need a few days of data.</p>';
+      return;
+    }
+
+    const avgCal = window7.reduce((s, r) => s + r.cal, 0) / window7.length;
+    const avgProtein = window7.reduce((s, r) => s + r.protein, 0) / window7.length;
+    const onTarget = window7.filter(r => r.cal <= r.calTarget && r.protein >= profile.proteinTarget).length;
+
+    tiles.innerHTML = `
+      <div class="tile"><span class="tile-label">Avg calories</span><span class="tile-value">${num(avgCal)}</span><span class="tile-unit">kcal a day</span></div>
+      <div class="tile"><span class="tile-label">Avg protein</span><span class="tile-value">${round1(avgProtein)}</span><span class="tile-unit">g a day</span></div>
+      <div class="tile"><span class="tile-label">On target</span><span class="tile-value">${onTarget}</span><span class="tile-unit">of ${window7.length} ${plural(window7.length, 'day', 'days')}</span></div>`;
+
+    renderWeightChart();
+  }
+
+  // ---------- Weight chart ----------
+  function renderWeightChart() {
+    const host = $('weight-chart');
+    weightSeries = historyRows
+      .filter(r => typeof r.weight === 'number')
+      .slice(0, CHART_POINTS)
+      .reverse()
+      .map(r => ({ dk: r.dk, w: r.weight }));
+
+    const deltaEl = $('weight-delta');
+
+    if (weightSeries.length < 2) {
+      deltaEl.textContent = weightSeries.length === 1 ? `${weightSeries[0].w} kg` : '';
+      host.innerHTML = '<p class="empty"><strong>Not enough weigh-ins yet</strong>Log your morning weight two days running to see the trend.</p>';
+      return;
+    }
+
+    const first = weightSeries[0], last = weightSeries[weightSeries.length - 1];
+    const delta = round1(last.w - first.w);
+    const days = Math.round((dateFromKey(last.dk) - dateFromKey(first.dk)) / 86400000);
+    deltaEl.textContent = `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${Math.abs(delta)} kg over ${days} ${plural(days, 'day', 'days')}`;
+
+    // Geometry. Height includes the x-axis band so nothing is clipped.
+    const W = 320, H = 176, padL = 38, padR = 16, padT = 16, padB = 38;
+    const pw = W - padL - padR, ph = H - padT - padB;
+
+    const ws = weightSeries.map(p => p.w);
+    const lo0 = Math.min.apply(null, ws), hi0 = Math.max.apply(null, ws);
+    let span = hi0 - lo0;
+    if (span < 0.6) span = 0.6;
+    const lo = lo0 - span * 0.25, hi = hi0 + span * 0.25;
+
+    const x = i => padL + (weightSeries.length === 1 ? pw / 2 : (i / (weightSeries.length - 1)) * pw);
+    const y = v => padT + ph - ((v - lo) / (hi - lo)) * ph;
+
+    const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
+    let grid = '';
+    ticks.forEach(t => {
+      grid += `<line class="chart-grid" x1="${padL}" y1="${y(t).toFixed(1)}" x2="${padL + pw}" y2="${y(t).toFixed(1)}"/>`
+        + `<text class="chart-tick" x="${padL - 8}" y="${(y(t) + 3.5).toFixed(1)}" text-anchor="end">${round1(t)}</text>`;
+    });
+
+    const path = weightSeries.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.w).toFixed(1)}`).join(' ');
+
+    const dots = weightSeries.map((p, i) =>
+      `<circle class="chart-dot" cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="4"/>`).join('');
+
+    // ~24px hit targets, keyboard-reachable, each announcing its own value.
+    const hits = weightSeries.map((p, i) => {
+      const label = dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+      return `<circle class="chart-hit" data-i="${i}" cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="12" tabindex="0" role="img" aria-label="${label}: ${p.w} kg"/>`;
+    }).join('');
+
+    const firstLabel = dateFromKey(first.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+    const lastLabel = dateFromKey(last.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+    const axis = `<line class="chart-axis" x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}"/>`
+      + `<text class="chart-tick" x="${padL}" y="${padT + ph + 18}" text-anchor="start">${firstLabel}</text>`
+      + `<text class="chart-tick" x="${padL + pw}" y="${padT + ph + 18}" text-anchor="end">${lastLabel}</text>`;
+
+    // Only the endpoint is direct-labelled; the rest read via the axis and readout.
+    const endLabelX = Math.min(x(weightSeries.length - 1), padL + pw - 4);
+    const endLabel = `<text class="chart-endpoint" x="${endLabelX.toFixed(1)}" y="${(y(last.w) - 12).toFixed(1)}" text-anchor="end">${last.w} kg</text>`;
+
+    const rows = weightSeries.slice().reverse().map(p =>
+      `<tr><td>${dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</td><td>${p.w}</td></tr>`).join('');
+
+    host.innerHTML = `
+      <div class="chart-readout">
+        <span class="chart-readout-value" id="chart-value">${last.w} kg</span>
+        <span class="chart-readout-date" id="chart-date">${lastLabel}</span>
+      </div>
+      <svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Morning weight over the last ${weightSeries.length} weigh-ins">
+        ${grid}${axis}
+        <line class="chart-cursor" id="chart-cursor" x1="0" y1="${padT}" x2="0" y2="${padT + ph}" style="display:none"/>
+        <path class="chart-line" d="${path}"/>
+        ${dots}${endLabel}${hits}
+      </svg>
+      <table class="chart-table">
+        <caption>Every weigh-in</caption>
+        <thead><tr><th scope="col">Day</th><th scope="col">Weight (kg)</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    const cursor = host.querySelector('#chart-cursor');
+    host.querySelectorAll('.chart-hit').forEach(c => {
+      const show = () => {
+        const i = parseInt(c.dataset.i, 10);
+        weightCursor = i;
+        const p = weightSeries[i];
+        host.querySelector('#chart-value').textContent = `${p.w} kg`;
+        host.querySelector('#chart-date').textContent = dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+        cursor.setAttribute('x1', x(i).toFixed(1));
+        cursor.setAttribute('x2', x(i).toFixed(1));
+        cursor.style.display = '';
+      };
+      const clear = () => {
+        weightCursor = -1;
+        host.querySelector('#chart-value').textContent = `${last.w} kg`;
+        host.querySelector('#chart-date').textContent = lastLabel;
+        cursor.style.display = 'none';
+      };
+      c.addEventListener('pointerenter', show);
+      c.addEventListener('pointerdown', show);
+      c.addEventListener('focus', show);
+      c.addEventListener('pointerleave', clear);
+      c.addEventListener('blur', clear);
+    });
+  }
+
+  // ---------- Day detail ----------
   function openDayDetail(dk) {
     const d = historyCache[dk];
     if (!d) return;
     logEvent('history_day_opened');
 
-    const parts = dk.split('-');
-    const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    document.getElementById('day-detail-title').textContent = dObj.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
+    $('day-detail-title').textContent = dk === todayKey
+      ? 'Today'
+      : dateFromKey(dk).toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
 
-    const totalCal = (d.foods || []).reduce((s, f) => s + f.cal, 0);
     const totalProtein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
     const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
     const proteinTarget = profile.proteinTarget;
-    const calStat = computeNutritionStat('cal', totalCal, calTarget);
-    const proteinStat = computeNutritionStat('protein', totalProtein, proteinTarget);
+    const pPct = Math.min((totalProtein / proteinTarget) * 100, 100);
 
     const foodsHtml = (d.foods || []).length
-      ? MEAL_ORDER.map(m => {
-        const items = d.foods.filter(f => (MEAL_ORDER.includes(f.meal) ? f.meal : 'snacks') === m);
-        if (!items.length) return '';
-        const rows = items.map(f => {
-          const qtyTxt = (f.qty != null && f.unit) ? ` <span class="qty-tag">${f.qty}${UNIT_LABELS[f.unit] || ''}</span>` : '';
-          return `<div class="entry"><span class="name">${escapeHtml(f.name)}${qtyTxt}</span><span class="meta">${f.cal}k / ${f.protein}p</span></div>`;
-        }).join('');
-        return `<div class="meal-group-label">${MEAL_LABELS[m]}</div>${rows}`;
-      }).join('')
-      : '<p class="empty-state">No meals logged.</p>';
+      ? ledgerHtml(d, calTarget, false)
+      : '<p class="empty">Nothing logged that day.</p>';
 
     const workoutsHtml = (d.workouts || []).length
-      ? d.workouts.map(w => `<div class="entry"><span class="name"><strong>${escapeHtml(w.name)}</strong> — ${escapeHtml(w.details)}</span></div>`).join('')
-      : '<p class="empty-state">No training logged.</p>';
+      ? d.workouts.map(w => `<div class="row"><div class="row-main"><span class="row-name">${escapeHtml(w.name)}</span><span class="row-sub">${escapeHtml(w.details)}</span></div></div>`).join('')
+      : '<p class="empty">No training logged.</p>';
 
     const checkinParts = [];
     if (d.weight != null) checkinParts.push(`${d.weight} kg`);
-    if (d.sleep != null) checkinParts.push(`${d.sleep} hrs sleep`);
+    if (d.sleep != null) checkinParts.push(`${d.sleep} ${plural(d.sleep, 'hour', 'hours')} sleep`);
     const checkinHtml = checkinParts.length
-      ? `<p class="empty-state" style="font-style:normal;text-align:left;color:var(--ink-dim);">${checkinParts.join(' · ')}</p>`
-      : '<p class="empty-state">No check-in logged.</p>';
+      ? `<p class="dd-note">${checkinParts.join(' · ')}</p>`
+      : '<p class="empty">No check-in logged.</p>';
 
-    document.getElementById('day-detail-body').innerHTML = `
-      <div class="day-detail-section">
-        <span class="eyebrow">Nutrition</span>
-        <div class="stat-row"><span class="label">Calories</span><span class="value${calStat.primaryClass ? ' ' + calStat.primaryClass : ''}">${calStat.primaryText}</span></div>
-        <div class="stat-caption">${calStat.caption}</div>
-        <div class="bar-track"><div class="bar-fill amber${calStat.barClass ? ' ' + calStat.barClass : ''}" style="width:${Math.min((totalCal / calTarget) * 100, 100)}%;"></div></div>
-        <div class="stat-row"><span class="label">Protein</span><span class="value${proteinStat.primaryClass ? ' ' + proteinStat.primaryClass : ''}">${proteinStat.primaryText}</span></div>
-        <div class="stat-caption">${proteinStat.caption}</div>
-        <div class="bar-track"><div class="bar-fill sage${proteinStat.barClass ? ' ' + proteinStat.barClass : ''}" style="width:${Math.min((totalProtein / proteinTarget) * 100, 100)}%;"></div></div>
-      </div>
-      <div class="day-detail-section">
-        <span class="eyebrow">Meals</span>
+    $('day-detail-body').innerHTML = `
+      <div class="dd-sec">
+        <span class="eyebrow">${d.dayMode === 'college' ? 'College day' : 'Regular day'}</span>
         ${foodsHtml}
       </div>
-      <div class="day-detail-section">
-        <span class="eyebrow">Training &amp; cardio</span>
+      <div class="dd-sec">
+        <span class="eyebrow">Protein</span>
+        <p class="dd-note">${round1(totalProtein)} / ${proteinTarget} g</p>
+        <div class="meter meter-sm"><span class="meter-fill is-protein" style="width:${pPct}%"></span></div>
+      </div>
+      <div class="dd-sec">
+        <span class="eyebrow">Training</span>
         ${workoutsHtml}
       </div>
-      <div class="day-detail-section">
+      <div class="dd-sec">
         <span class="eyebrow">Morning check-in</span>
         ${checkinHtml}
-      </div>
-    `;
+      </div>`;
 
-    document.getElementById('day-detail-overlay').classList.add('show');
+    $('day-detail').hidden = false;
   }
 
   function closeDayDetail() {
-    document.getElementById('day-detail-overlay').classList.remove('show');
+    $('day-detail').hidden = true;
   }
 
-  // ---------- Profile ----------
+  // ---------- You ----------
+  function openFold(id) {
+    const btn = document.querySelector(`.fold-toggle[data-target="${id}"]`);
+    const body = $(id);
+    body.hidden = false;
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  }
+
   function renderProfile() {
-    document.getElementById('profile-name').value = profile.name || '';
-    document.getElementById('profile-age').value = profile.age != null ? profile.age : '';
-    document.getElementById('profile-height').value = profile.heightCm != null ? profile.heightCm : '';
-    const weightEl = document.getElementById('profile-weight-display');
-    weightEl.textContent = profile.lastWeight != null ? `${profile.lastWeight} kg` : 'Not yet logged';
-    document.getElementById('target-noncollege').value = profile.calorieTargets.nonCollege;
-    document.getElementById('target-college').value = profile.calorieTargets.college;
-    document.getElementById('target-protein').value = profile.proteinTarget;
+    $('profile-name').value = profile.name || '';
+    $('profile-age').value = profile.age != null ? profile.age : '';
+    $('profile-height').value = profile.heightCm != null ? profile.heightCm : '';
+    $('profile-weight-display').textContent = profile.lastWeight != null ? `${profile.lastWeight} kg` : 'Not logged yet';
+    $('target-noncollege').value = profile.calorieTargets.nonCollege;
+    $('target-college').value = profile.calorieTargets.college;
+    $('target-protein').value = profile.proteinTarget;
+    $('account-email').textContent = DEMO
+      ? 'Local preview — nothing is saved'
+      : (currentUser && currentUser.email ? `Signed in as ${currentUser.email}` : 'Signed in');
 
     renderFoodManageList();
+    renderMealManageList();
   }
 
   function renderFoodManageList() {
-    const listEl = document.getElementById('food-manage-list');
-    if (!listEl) return;
+    const listEl = $('food-manage-list');
     listEl.innerHTML = '';
     if (!profile.foods.length) {
-      listEl.innerHTML = '<p class="empty-state">No saved foods yet.</p>';
+      listEl.innerHTML = '<p class="empty"><strong>No foods yet</strong>Add one below and it becomes a one-tap log.</p>';
       return;
     }
-    profile.foods.forEach((food) => {
+    profile.foods.forEach(food => {
       const row = document.createElement('div');
-      row.className = 'food-manage-row';
-      const brandTxt = food.brand ? ` (${escapeHtml(food.brand)})` : '';
-      const unitLabel = UNIT_LABELS[food.unit] || food.unit;
+      row.className = 'row';
+      const brandTxt = food.brand ? ` <span class="qty-tag">${escapeHtml(food.brand)}</span>` : '';
       row.innerHTML = `
-        <div class="food-manage-info">
-          <div class="food-manage-name">${escapeHtml(food.name)}${brandTxt}</div>
-          <div class="food-manage-detail">${food.refQty}${unitLabel} = ${food.cal}k / ${food.protein}p</div>
+        <div class="row-main">
+          <span class="row-name">${escapeHtml(food.name)}${brandTxt}</span>
+          <span class="row-sub">${foodBasis(food)}</span>
         </div>
-        <div class="food-manage-actions">
-          <button class="staple-toggle ${food.isStaple ? 'active' : ''}" data-id="${food.id}">Staple</button>
-          <button class="danger-ghost" data-id="${food.id}">Remove</button>
+        <div class="row-actions">
+          <button class="staple-toggle${food.isStaple ? ' is-on' : ''}" type="button" aria-pressed="${!!food.isStaple}">Usual</button>
+          <button class="danger-btn" type="button">Remove</button>
         </div>`;
       row.querySelector('.staple-toggle').addEventListener('click', () => {
         food.isStaple = !food.isStaple;
         storageSet('profile', profile);
         renderFoodManageList();
-        renderPresets();
+        renderUsuals();
+        snack(food.isStaple ? `${food.name} is now a usual` : `${food.name} removed from usuals`);
       });
-      row.querySelector('.danger-ghost').addEventListener('click', () => {
+      row.querySelector('.danger-btn').addEventListener('click', () => {
         profile.foods = profile.foods.filter(f => f.id !== food.id);
         storageSet('profile', profile);
         renderFoodManageList();
-        renderPresets();
-        renderRecentFoods();
-        renderFoodSuggestions();
-        toast('Removed');
+        renderUsuals();
+        snack(`${food.name} removed`);
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  function renderMealManageList() {
+    const listEl = $('meal-manage-list');
+    if (!profile) return;
+    ensureMealsArray();
+    listEl.innerHTML = '';
+    if (!profile.meals.length) {
+      listEl.innerHTML = '<p class="empty"><strong>No saved meals yet</strong>Build one from the Log button, name it, then tap Save meal.</p>';
+      return;
+    }
+    profile.meals.forEach(meal => {
+      const t = savedMealTotals(meal);
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `
+        <div class="row-main">
+          <span class="row-name">${escapeHtml(meal.name)}</span>
+          <span class="row-sub">${meal.items.length} ${plural(meal.items.length, 'food', 'foods')} · ${num(t.cal)} kcal · ${round1(t.protein)} g protein</span>
+        </div>
+        <div class="row-actions"><button class="danger-btn" type="button">Remove</button></div>`;
+      row.querySelector('.danger-btn').addEventListener('click', () => {
+        profile.meals = profile.meals.filter(m => m.id !== meal.id);
+        storageSet('profile', profile);
+        renderMealManageList();
+        renderUsuals();
+        snack(`${meal.name} removed`);
       });
       listEl.appendChild(row);
     });
@@ -815,6 +1697,7 @@
 
   // ---------- Backup / Restore ----------
   async function collectAllData() {
+    if (DEMO) return JSON.parse(JSON.stringify(demoStore));
     const { data, error } = await sb
       .from('ledger_kv')
       .select('key, value')
@@ -841,10 +1724,11 @@
   }
 
   function showBackupStatus(msg, isError) {
-    const el = document.getElementById('backup-status');
+    const el = $('backup-status');
+    if (!el) return;
     el.textContent = msg;
-    el.style.color = isError ? 'var(--ember)' : 'var(--ink-faint)';
-    el.style.display = 'block';
+    el.classList.toggle('is-error', !!isError);
+    el.hidden = false;
   }
 
   async function importBackup(file) {
@@ -853,11 +1737,15 @@
       const parsed = JSON.parse(text);
       const data = parsed && parsed.data ? parsed.data : parsed;
       if (!data || typeof data !== 'object') throw new Error('bad format');
-      const rows = Object.keys(data)
-        .filter(key => key === 'profile' || key.startsWith('day:'))
-        .map(key => ({ user_id: currentUser.id, key, value: data[key], updated_at: new Date().toISOString() }));
-      const { error } = await sb.from('ledger_kv').upsert(rows, { onConflict: 'user_id,key' });
-      if (error) throw error;
+      const keys = Object.keys(data).filter(key => key === 'profile' || key.startsWith('day:'));
+      if (!keys.length) throw new Error('nothing to restore');
+      if (DEMO) {
+        keys.forEach(k => demoStore[k] = data[k]);
+      } else {
+        const rows = keys.map(key => ({ user_id: currentUser.id, key, value: data[key], updated_at: new Date().toISOString() }));
+        const { error } = await sb.from('ledger_kv').upsert(rows, { onConflict: 'user_id,key' });
+        if (error) throw error;
+      }
       showBackupStatus('Restored. Reloading…');
       setTimeout(() => location.reload(), 700);
     } catch (e) {
@@ -868,301 +1756,400 @@
 
   // ---------- Tabs ----------
   function switchTab(tab) {
-    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById('panel-' + tab).classList.add('active');
-    document.querySelector(`.nav-btn[data-tab="${tab}"]`).classList.add('active');
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('is-active'));
+    document.querySelectorAll('.tab').forEach(b => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-current', on ? 'page' : 'false');
+    });
+    $('panel-' + tab).classList.add('is-active');
+    window.scrollTo({ top: 0, behavior: 'auto' });
     logEvent('tab_switch', { tab });
-    if (tab === 'history') renderHistory();
+    if (tab === 'history') { renderHistoryView(); renderHistory(); }
+    if (tab === 'you') renderProfile();
+  }
+
+  // ---------- First run ----------
+  function runOnboarding() {
+    const gate = $('onboard-screen');
+    let step = 1;
+    const obFoods = [];
+
+    function setStep(n) {
+      step = n;
+      document.querySelectorAll('.onboard-step').forEach(el => {
+        el.hidden = parseInt(el.dataset.step, 10) !== n;
+      });
+      document.querySelectorAll('.op-step').forEach((el, i) => {
+        el.classList.toggle('is-on', i < n);
+      });
+      gate.scrollTop = 0;
+    }
+
+    function renderObFoods() {
+      const list = $('ob-food-list');
+      list.innerHTML = '';
+      if (!obFoods.length) return;
+      obFoods.forEach(f => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = `<div class="row-main">
+            <span class="row-name">${escapeHtml(f.name)}</span>
+            <span class="row-sub">${foodBasis(f)}</span>
+          </div>
+          <div class="row-actions"><button class="danger-btn" type="button">Remove</button></div>`;
+        row.querySelector('.danger-btn').addEventListener('click', () => {
+          const i = obFoods.indexOf(f);
+          if (i >= 0) obFoods.splice(i, 1);
+          renderObFoods();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    $('ob-next-1').addEventListener('click', () => {
+      profile.name = $('ob-name').value.trim();
+      setStep(2);
+    });
+
+    $('ob-back-2').addEventListener('click', () => setStep(1));
+    $('ob-back-3').addEventListener('click', () => setStep(2));
+
+    $('ob-next-2').addEventListener('click', () => {
+      const reg = parseInt($('ob-cal-regular').value, 10) || parseInt($('ob-cal-regular').placeholder, 10);
+      const col = parseInt($('ob-cal-college').value, 10) || parseInt($('ob-cal-college').placeholder, 10);
+      const pro = parseInt($('ob-protein').value, 10) || parseInt($('ob-protein').placeholder, 10);
+      const err = $('ob-error-2');
+      if (!(reg > 0) || !(col > 0) || !(pro > 0)) {
+        err.textContent = 'Each target needs to be a number above zero.';
+        return;
+      }
+      err.textContent = '';
+      profile.calorieTargets = { nonCollege: reg, college: col };
+      profile.proteinTarget = pro;
+      setStep(3);
+    });
+
+    $('ob-add-food').addEventListener('click', () => {
+      const name = $('ob-food-name').value.trim();
+      const refQty = parseFloat($('ob-food-ref').value);
+      const unit = $('ob-food-unit').value;
+      const cal = parseFloat($('ob-food-cal').value) || 0;
+      const protein = parseFloat($('ob-food-protein').value) || 0;
+      const err = $('ob-error-3');
+
+      if (!name) { err.textContent = 'Give the food a name.'; return; }
+      if (!refQty || refQty <= 0) { err.textContent = 'Enter the amount these numbers are for.'; return; }
+      if (cal <= 0 && protein <= 0) { err.textContent = 'Enter calories, protein, or both.'; return; }
+      err.textContent = '';
+
+      obFoods.push({
+        id: generateFoodId(), name, brand: '', unit, refQty, cal, protein,
+        lastQty: refQty, lastUsedAt: 0, isStaple: true
+      });
+      ['ob-food-name', 'ob-food-ref', 'ob-food-cal', 'ob-food-protein'].forEach(id => $(id).value = '');
+      renderObFoods();
+      $('ob-food-name').focus();
+    });
+
+    $('ob-finish').addEventListener('click', async () => {
+      profile.foods = obFoods;
+      profile.onboarded = true;
+      await storageSet('profile', profile);
+      logEvent('onboarding_finished', { foodCount: obFoods.length, named: !!profile.name });
+      gate.hidden = true;
+      renderHeader();
+      renderToday();
+      renderProfile();
+      if (!obFoods.length) {
+        snack('Add your regulars any time under You → Food library', null, 4200);
+      }
+    });
+
+    setStep(1);
+    gate.hidden = false;
+    logEvent('onboarding_started');
   }
 
   // ---------- App bootstrap ----------
   async function loadApp() {
+    let isNew = false;
     profile = await storageGet('profile');
+
     if (!profile) {
       profile = defaultProfile();
+      isNew = true;
       await storageSet('profile', profile);
+    } else {
+      let needSave = false;
+      // Additive field: anyone who already has data has already onboarded.
+      if (!('onboarded' in profile)) { profile.onboarded = true; needSave = true; }
+      if (migrateProfile(profile)) needSave = true;
+      if (needSave) await storageSet('profile', profile);
     }
-
-    const migrated = migrateProfile(profile);
-    if (migrated) {
-      await storageSet('profile', profile);
-    }
+    ensureMealsArray();
+    if (!profile.loggedDates) profile.loggedDates = [];
 
     day = await storageGet('day:' + todayKey);
-    if (!day) {
-      day = defaultDay();
-    }
+    if (!day) day = defaultDay();
+
+    restoreMealDraftLocal();
 
     renderHeader();
-    renderPresets();
-    renderRecentFoods();
-    renderFoodSuggestions();
     renderToday();
-    renderTrain();
     renderProfile();
-    renderMealPills();
+    renderMealSeg();
+    renderHistoryView();
 
-    // Re-sync history and missing loggedDates in background on boot
-    renderHistory();
+    wireApp();
 
-    document.getElementById('loading-screen').style.display = 'none';
-    document.getElementById('app').style.visibility = 'visible';
+    $('boot').hidden = true;
+    $('app').hidden = false;
 
-    document.querySelectorAll('.meal-pill').forEach(btn => {
+    if (!profile.onboarded) runOnboarding();
+    else renderHistory();
+  }
+
+  let wired = false;
+  function wireApp() {
+    if (wired) return;
+    wired = true;
+
+    // ----- Tabs and the Log button -----
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    $('log-btn').addEventListener('click', () => openLogSheet());
+
+    // ----- Balance card -----
+    $('balance-view-toggle').addEventListener('click', () => {
+      balanceView = balanceView === 'left' ? 'spent' : 'left';
+      renderBalance();
+    });
+    document.querySelectorAll('.seg-btn[data-daymode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        day.dayMode = btn.dataset.daymode;
+        renderToday();
+        persistDay();
+        logEvent('day_mode_changed', { dayMode: day.dayMode });
+      });
+    });
+
+    $('usuals-edit').addEventListener('click', openFoodLibrary);
+
+    // ----- Log sheet: meal, search, teach -----
+    document.querySelectorAll('.seg-btn[data-meal]').forEach(btn => {
       btn.addEventListener('click', () => {
         currentMeal = btn.dataset.meal;
-        renderMealPills();
-        updateQtyAddButton();
+        renderMealSeg();
+        renderDraftBanner();
+        if (mealDraft) persistMealDraftLocal();
+        if (sheetView === 'quantity') updateQtyView();
       });
     });
 
-    // ----- Event wiring -----
-    document.getElementById('cal-stat-row').addEventListener('click', () => {
-      nutritionViewMode = nutritionViewMode === 'remaining' ? 'consumed' : 'remaining';
-      renderToday();
+    const searchEl = $('food-search');
+    searchEl.addEventListener('input', () => {
+      const v = searchEl.value;
+      $('search-clear').hidden = !v;
+      if ($('teach-panel').hidden === false && !v) closeTeach();
+      renderSearchResults(v);
     });
-    document.getElementById('protein-stat-row').addEventListener('click', () => {
-      nutritionViewMode = nutritionViewMode === 'remaining' ? 'consumed' : 'remaining';
-      renderToday();
+    $('search-clear').addEventListener('click', () => {
+      searchEl.value = '';
+      $('search-clear').hidden = true;
+      closeTeach();
+      renderSearchResults('');
+      searchEl.focus();
     });
-
-    document.getElementById('day-mode').addEventListener('change', e => {
-      day.dayMode = e.target.value;
-      renderToday();
-      persistDay();
-    });
-
-    // ----- Quantity editor events -----
-    document.getElementById('qty-step-down').addEventListener('click', () => qtyEditorStep(-1));
-    document.getElementById('qty-step-up').addEventListener('click', () => qtyEditorStep(1));
-    document.getElementById('qty-editor-input').addEventListener('input', updateQtyPreview);
-    document.getElementById('qty-editor-add-btn').addEventListener('click', qtyEditorConfirm);
-    document.getElementById('qty-editor-close').addEventListener('click', closeQtyEditor);
-    document.getElementById('qty-editor-overlay').addEventListener('click', e => {
-      if (e.target.id === 'qty-editor-overlay') closeQtyEditor();
-    });
-    document.getElementById('qty-editor-input').addEventListener('keydown', e => {
-      if (e.key === 'Enter') qtyEditorConfirm();
+    searchEl.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const first = $('search-results').querySelector('.row-btn, .teach-row');
+      if (first) first.click();
     });
 
-    // ----- Food search -----
-    const foodSearchEl = document.getElementById('food-search');
+    $('teach-save-btn').addEventListener('click', saveTaughtFood);
+    $('teach-cancel-btn').addEventListener('click', closeTeach);
 
-    foodSearchEl.addEventListener('change', () => {
-      const val = foodSearchEl.value.trim();
-      if (!val) return;
+    $('log-close').addEventListener('click', closeLogSheet);
+    $('qty-close').addEventListener('click', closeLogSheet);
+    $('builder-close').addEventListener('click', closeLogSheet);
+    $('qty-back').addEventListener('click', () => setSheetView(mealDraft ? 'builder' : 'browse'));
+    $('builder-back').addEventListener('click', () => setSheetView('browse'));
+    $('log-sheet').addEventListener('click', e => {
+      if (e.target.id === 'log-sheet') closeLogSheet();
+    });
 
-      let searchName = val;
-      let searchBrand = '';
-      const brandMatch = val.match(/^(.+?)\s*\((.+?)\)\s*$/);
-      if (brandMatch) {
-        searchName = brandMatch[1].trim();
-        searchBrand = brandMatch[2].trim();
-      }
+    // ----- Quantity view -----
+    $('qty-down').addEventListener('click', () => qtyStep(-1));
+    $('qty-up').addEventListener('click', () => qtyStep(1));
+    $('qty-input').addEventListener('input', updateQtyView);
+    $('qty-input').addEventListener('keydown', e => { if (e.key === 'Enter') qtyConfirm(); });
+    $('qty-add').addEventListener('click', qtyConfirm);
 
-      const food = profile.foods.find(f => {
-        const nameMatch = f.name.toLowerCase() === searchName.toLowerCase();
-        if (searchBrand) {
-          return nameMatch && (f.brand || '').toLowerCase() === searchBrand.toLowerCase();
-        }
-        return nameMatch;
+    // ----- Meal builder -----
+    $('build-meal-btn').addEventListener('click', () => {
+      startMealDraft();
+      setSheetView('builder');
+    });
+    $('draft-banner').addEventListener('click', () => setSheetView('builder'));
+    $('draft-add-btn').addEventListener('click', () => setSheetView('browse'));
+    $('draft-save-btn').addEventListener('click', saveMealFromDraft);
+    $('draft-log-btn').addEventListener('click', logMealDraft);
+    $('draft-discard-btn').addEventListener('click', () => {
+      cancelMealDraft();
+      setSheetView('browse');
+      snack('Meal discarded');
+    });
+    $('draft-name').addEventListener('change', () => {
+      if (!mealDraft) return;
+      mealDraft.name = $('draft-name').value.trim();
+      persistMealDraftLocal();
+    });
+
+    // ----- History -----
+    document.querySelectorAll('.seg-btn[data-hview]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        historyView = btn.dataset.hview;
+        renderHistoryView();
+        logEvent('history_view', { view: historyView });
       });
-
-      if (food) {
-        foodSearchEl.value = '';
-        openQtyEditor(food);
-      } else {
-        document.getElementById('teach-food-name').textContent = searchName;
-        document.getElementById('teach-panel').style.display = 'flex';
-        document.getElementById('teach-ref-qty').focus();
-      }
+    });
+    $('day-detail-close').addEventListener('click', closeDayDetail);
+    $('day-detail').addEventListener('click', e => {
+      if (e.target.id === 'day-detail') closeDayDetail();
     });
 
-    // ----- Teach panel -----
-    document.getElementById('teach-save-btn').addEventListener('click', () => {
-      const name = document.getElementById('teach-food-name').textContent.trim();
-      const refQty = parseFloat(document.getElementById('teach-ref-qty').value);
-      const unit = document.getElementById('teach-unit').value;
-      const cal = parseFloat(document.getElementById('teach-cal').value) || 0;
-      const protein = parseFloat(document.getElementById('teach-protein').value) || 0;
-      const brand = document.getElementById('teach-brand').value.trim();
-
-      if (!name || !refQty || refQty <= 0 || (cal <= 0 && protein <= 0)) return;
-
-      const newFood = {
-        id: generateFoodId(),
-        name,
-        brand,
-        unit,
-        refQty,
-        cal,
-        protein,
-        lastQty: refQty,
-        lastUsedAt: 0,
-        isStaple: false
-      };
-      profile.foods.push(newFood);
-      storageSet('profile', profile);
-
-      document.getElementById('teach-panel').style.display = 'none';
-      document.getElementById('teach-ref-qty').value = '';
-      document.getElementById('teach-cal').value = '';
-      document.getElementById('teach-protein').value = '';
-      document.getElementById('teach-brand').value = '';
-      foodSearchEl.value = '';
-
-      renderFoodSuggestions();
-      renderFoodManageList();
-
-      openQtyEditor(newFood);
-      toast('Food saved');
-    });
-
-    document.getElementById('teach-cancel-btn').addEventListener('click', () => {
-      document.getElementById('teach-panel').style.display = 'none';
-      foodSearchEl.value = '';
-    });
-
-    // ----- Profile: Add food definition -----
-    document.getElementById('add-food-def-btn').addEventListener('click', () => {
-      const nameEl = document.getElementById('new-food-name');
-      const brandEl = document.getElementById('new-food-brand');
-      const refQtyEl = document.getElementById('new-food-ref-qty');
-      const unitEl = document.getElementById('new-food-unit');
-      const calEl = document.getElementById('new-food-cal');
-      const proteinEl = document.getElementById('new-food-protein');
-
-      const name = nameEl.value.trim();
-      const refQty = parseFloat(refQtyEl.value);
-      const cal = parseFloat(calEl.value) || 0;
-      const protein = parseFloat(proteinEl.value) || 0;
-
-      if (!name || !refQty || refQty <= 0 || (cal <= 0 && protein <= 0)) return;
-
-      profile.foods.push({
-        id: generateFoodId(),
-        name,
-        brand: brandEl.value.trim(),
-        unit: unitEl.value,
-        refQty,
-        cal,
-        protein,
-        lastQty: refQty,
-        lastUsedAt: 0,
-        isStaple: false
-      });
-      storageSet('profile', profile);
-      renderFoodManageList();
-      renderPresets();
-      renderFoodSuggestions();
-
-      nameEl.value = '';
-      brandEl.value = '';
-      refQtyEl.value = '';
-      calEl.value = '';
-      proteinEl.value = '';
-      toast('Food added');
-    });
-
-    // ----- Workouts -----
-    document.getElementById('add-workout-btn').addEventListener('click', () => {
-      const nameEl = document.getElementById('workout-name');
-      const detailsEl = document.getElementById('workout-details');
+    // ----- Training -----
+    $('add-workout-btn').addEventListener('click', () => {
+      const nameEl = $('workout-name');
+      const detailsEl = $('workout-details');
       const name = nameEl.value.trim();
       const details = detailsEl.value.trim();
-      if (name && details) {
-        day.workouts.push({ id: Date.now() + Math.random(), name, details });
-        renderTrain();
-        persistDay();
-        logEvent('workout_logged');
-        nameEl.value = ''; detailsEl.value = '';
-        toast('Logged');
-      }
+      if (!name) { snack('Name the exercise first'); nameEl.focus(); return; }
+      day.workouts.push({ id: Date.now() + Math.random(), name, details });
+      renderTrain();
+      persistDay();
+      logEvent('workout_logged');
+      nameEl.value = '';
+      detailsEl.value = '';
+      snack(`${name} added to training`);
     });
 
-    document.getElementById('save-checkin-btn').addEventListener('click', () => {
-      const w = document.getElementById('morning-weight').value;
-      const s = document.getElementById('sleep-hours').value;
+    // ----- Check-in -----
+    $('save-checkin-btn').addEventListener('click', () => {
+      const w = $('morning-weight').value;
+      const s = $('sleep-hours').value;
+      if (!w && !s) { snack('Enter a weight or your hours of sleep'); return; }
       if (w) {
         day.weight = parseFloat(w);
         profile.lastWeight = day.weight;
         storageSet('profile', profile);
-        renderProfile();
+        $('profile-weight-display').textContent = `${profile.lastWeight} kg`;
       }
       if (s) day.sleep = parseFloat(s);
-      if (w || s) day.checkinDone = true;
+      day.checkinDone = true;
       logEvent('checkin_saved', { hasWeight: !!w, hasSleep: !!s });
-      renderToday();
+      renderCheckin();
       persistDay();
-      toast('Check-in saved');
+      snack('Check-in saved');
     });
 
-    document.getElementById('checkin-edit-btn').addEventListener('click', () => {
-      document.getElementById('morning-weight').value = day.weight != null ? day.weight : '';
-      document.getElementById('sleep-hours').value = day.sleep != null ? day.sleep : '';
+    $('checkin-edit-btn').addEventListener('click', () => {
+      $('morning-weight').value = day.weight != null ? day.weight : '';
+      $('sleep-hours').value = day.sleep != null ? day.sleep : '';
       day.checkinDone = false;
-      renderToday();
+      renderCheckin();
       persistDay();
     });
 
-    document.getElementById('save-targets-btn').addEventListener('click', () => {
-      profile.calorieTargets.nonCollege = parseInt(document.getElementById('target-noncollege').value, 10) || profile.calorieTargets.nonCollege;
-      profile.calorieTargets.college = parseInt(document.getElementById('target-college').value, 10) || profile.calorieTargets.college;
-      profile.proteinTarget = parseInt(document.getElementById('target-protein').value, 10) || profile.proteinTarget;
-      storageSet('profile', profile);
-      renderToday();
-      toast('Targets saved');
-    });
-
-    document.querySelectorAll('.profile-section-toggle').forEach(btn => {
+    // ----- You: folds -----
+    document.querySelectorAll('.fold-toggle').forEach(btn => {
       btn.addEventListener('click', () => {
-        const body = document.getElementById(btn.dataset.target);
-        const isOpen = body.style.display !== 'none';
-        body.style.display = isOpen ? 'none' : 'block';
-        btn.classList.toggle('open', !isOpen);
+        const body = $(btn.dataset.target);
+        const open = body.hidden;
+        body.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
     });
 
-    document.getElementById('profile-name').addEventListener('change', e => {
-      profile.name = e.target.value.trim() || 'You';
+    $('profile-name').addEventListener('change', e => {
+      profile.name = e.target.value.trim();
       storageSet('profile', profile);
       renderHeader();
     });
-
-    document.getElementById('profile-age').addEventListener('change', e => {
+    $('profile-age').addEventListener('change', e => {
       const val = parseInt(e.target.value, 10);
       profile.age = val > 0 ? val : null;
       storageSet('profile', profile);
     });
-
-    document.getElementById('profile-height').addEventListener('change', e => {
+    $('profile-height').addEventListener('change', e => {
       const val = parseFloat(e.target.value);
       profile.heightCm = val > 0 ? val : null;
       storageSet('profile', profile);
     });
 
-    document.getElementById('export-btn').addEventListener('click', exportBackup);
-    document.getElementById('import-btn').addEventListener('click', () => {
-      document.getElementById('import-file').click();
+    $('save-targets-btn').addEventListener('click', () => {
+      profile.calorieTargets.nonCollege = parseInt($('target-noncollege').value, 10) || profile.calorieTargets.nonCollege;
+      profile.calorieTargets.college = parseInt($('target-college').value, 10) || profile.calorieTargets.college;
+      profile.proteinTarget = parseInt($('target-protein').value, 10) || profile.proteinTarget;
+      storageSet('profile', profile);
+      renderProfile();
+      renderToday();
+      snack('Allowances saved');
     });
-    document.getElementById('import-file').addEventListener('change', e => {
+
+    // ----- You: food library -----
+    $('add-food-def-btn').addEventListener('click', () => {
+      const nameEl = $('new-food-name');
+      const name = nameEl.value.trim();
+      const refQty = parseFloat($('new-food-ref-qty').value);
+      const cal = parseFloat($('new-food-cal').value) || 0;
+      const protein = parseFloat($('new-food-protein').value) || 0;
+      const err = $('new-food-error');
+
+      if (!name) { err.textContent = 'Give the food a name.'; nameEl.focus(); return; }
+      if (!refQty || refQty <= 0) { err.textContent = 'Enter the amount these numbers are for.'; return; }
+      if (cal <= 0 && protein <= 0) { err.textContent = 'Enter calories, protein, or both.'; return; }
+      err.textContent = '';
+
+      profile.foods.push({
+        id: generateFoodId(),
+        name,
+        brand: $('new-food-brand').value.trim(),
+        unit: $('new-food-unit').value,
+        refQty, cal, protein,
+        lastQty: refQty,
+        lastUsedAt: 0,
+        isStaple: true
+      });
+      storageSet('profile', profile);
+      renderFoodManageList();
+      renderUsuals();
+
+      ['new-food-name', 'new-food-brand', 'new-food-ref-qty', 'new-food-cal', 'new-food-protein'].forEach(id => $(id).value = '');
+      snack(`${name} added to your usuals`);
+      logEvent('food_added', { source: 'library' });
+    });
+
+    // ----- You: data and account -----
+    $('export-btn').addEventListener('click', exportBackup);
+    $('import-btn').addEventListener('click', () => $('import-file').click());
+    $('import-file').addEventListener('change', e => {
       const file = e.target.files[0];
       if (file) importBackup(file);
     });
-
-    document.getElementById('signout-btn').addEventListener('click', async () => {
-      await sb.auth.signOut();
+    $('signout-btn').addEventListener('click', async () => {
+      if (!DEMO) await sb.auth.signOut();
       location.reload();
     });
 
-    document.getElementById('day-detail-close').addEventListener('click', closeDayDetail);
-    document.getElementById('day-detail-overlay').addEventListener('click', e => {
-      if (e.target.id === 'day-detail-overlay') closeDayDetail();
-    });
-
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    // ----- Global keys -----
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (!$('day-detail').hidden) closeDayDetail();
+      else if (!$('log-sheet').hidden) closeLogSheet();
+      else if (!$('snackbar').hidden) hideSnack();
     });
   }
 
@@ -1170,34 +2157,34 @@
   let authMode = 'signin';
 
   function setAuthError(msg) {
-    document.getElementById('auth-error').textContent = msg || '';
+    $('auth-error').textContent = msg || '';
   }
 
   function renderAuthMode() {
-    const label = document.getElementById('auth-mode-label');
-    const submitBtn = document.getElementById('auth-submit-btn');
-    const toggleText = document.getElementById('auth-toggle-text');
-    const toggleLink = document.getElementById('auth-toggle-link');
     if (authMode === 'signin') {
-      label.textContent = 'Sign in to sync your log';
-      submitBtn.textContent = 'Sign in';
-      toggleText.textContent = 'New here? ';
-      toggleLink.textContent = 'Create an account';
+      $('auth-title').textContent = 'Sign in';
+      $('auth-note').textContent = 'Your log syncs to your account, on any device.';
+      $('auth-submit-btn').textContent = 'Sign in';
+      $('auth-toggle-text').textContent = 'New here?';
+      $('auth-toggle-link').textContent = 'Create an account';
+      $('auth-password').setAttribute('autocomplete', 'current-password');
     } else {
-      label.textContent = 'Create your account';
-      submitBtn.textContent = 'Create account';
-      toggleText.textContent = 'Already have one? ';
-      toggleLink.textContent = 'Sign in';
+      $('auth-title').textContent = 'Create your account';
+      $('auth-note').textContent = 'One account holds your allowances, your food library and every day you log.';
+      $('auth-submit-btn').textContent = 'Create account';
+      $('auth-toggle-text').textContent = 'Already have one?';
+      $('auth-toggle-link').textContent = 'Sign in';
+      $('auth-password').setAttribute('autocomplete', 'new-password');
     }
     setAuthError('');
   }
 
   async function handleAuthSubmit() {
-    const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
     if (!email || !password) { setAuthError('Enter an email and password.'); return; }
     setAuthError('');
-    const btn = document.getElementById('auth-submit-btn');
+    const btn = $('auth-submit-btn');
     btn.disabled = true;
     try {
       if (authMode === 'signin') {
@@ -1216,10 +2203,8 @@
         currentUser = data.user;
         logEvent('sign_up');
       }
-      document.getElementById('auth-screen').style.display = 'none';
+      $('auth-screen').hidden = true;
       await loadApp();
-      document.getElementById('loading-screen').style.display = 'none';
-      document.getElementById('app').style.visibility = 'visible';
     } catch (e) {
       setAuthError(e.message || 'Something went wrong.');
     } finally {
@@ -1227,29 +2212,82 @@
     }
   }
 
+  function seedDemoData() {
+    const p = defaultProfile();
+    p.name = 'Vivek';
+    p.age = 22;
+    p.heightCm = 178;
+    p.foods = seedFoods();
+    p.proteinTarget = 120;
+    p.onboarded = true;
+    p.meals = [{
+      id: 'meal_demo_1',
+      name: 'Post-gym shake',
+      lastUsedAt: Date.now() - 86400000,
+      items: [
+        { id: 1, foodId: 'food_default_3', name: 'HP Milk', brand: '', qty: 300, unit: 'ml', cal: 204, protein: 15 },
+        { id: 2, foodId: 'food_default_4', name: 'Banana', brand: '', qty: 1, unit: 'piece', cal: 105, protein: 1 }
+      ]
+    }];
+    const weights = [63.8, 63.9, 63.6, 63.5, 63.6, 63.2, 63.1, 62.9, 63.0, 62.7];
+    const dates = [];
+    for (let i = weights.length - 1; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dk = fmtKey(d);
+      dates.push(dk);
+      demoStore['day:' + dk] = {
+        dayMode: i % 3 === 0 ? 'college' : 'nonCollege',
+        foods: [
+          { id: 1 + i, name: 'Whole Eggs', cal: 350, protein: 30, meal: 'breakfast', qty: 5, unit: 'piece', foodId: 'food_default_1' },
+          { id: 2 + i, name: 'HP Milk', cal: 306, protein: 22.5, meal: 'breakfast', qty: 450, unit: 'ml', foodId: 'food_default_3' },
+          { id: 3 + i, name: 'Soya Chunks', cal: 170, protein: 26, meal: 'lunch', qty: 50, unit: 'g', foodId: 'food_default_2' }
+        ],
+        workouts: i % 2 ? [{ id: 9 + i, name: 'Bench press', details: '4 x 8 at 60 kg' }] : [],
+        weight: weights[weights.length - 1 - i],
+        sleep: 7,
+        checkinDone: true
+      };
+    }
+    // Leave today open so the empty and filled states are both reachable.
+    demoStore['day:' + todayKey] = defaultDay();
+    p.lastWeight = weights[weights.length - 1];
+    p.loggedDates = dates;
+    demoStore.profile = p;
+  }
+
   async function bootstrap() {
+    if (DEMO) {
+      currentUser = { id: 'demo-user', email: 'preview@localhost' };
+      if (new URLSearchParams(location.search).get('fresh') !== '1') seedDemoData();
+      await loadApp();
+      return;
+    }
+
     const { data: { session } } = await sb.auth.getSession();
-    document.getElementById('loading-screen').style.display = 'none';
 
     if (session) {
       currentUser = session.user;
       logEvent('session_start');
       await loadApp();
-      document.getElementById('app').style.visibility = 'visible';
       return;
     }
 
-    document.getElementById('app').style.visibility = 'visible';
-    document.getElementById('auth-screen').style.display = 'flex';
+    $('boot').hidden = true;
+    $('app').hidden = false;
+    $('auth-screen').hidden = false;
     renderAuthMode();
 
-    document.getElementById('auth-toggle-link').addEventListener('click', () => {
+    $('auth-toggle-link').addEventListener('click', () => {
       authMode = authMode === 'signin' ? 'signup' : 'signin';
       renderAuthMode();
     });
-    document.getElementById('auth-submit-btn').addEventListener('click', handleAuthSubmit);
-    document.getElementById('auth-password').addEventListener('keydown', e => {
+    $('auth-submit-btn').addEventListener('click', handleAuthSubmit);
+    $('auth-password').addEventListener('keydown', e => {
       if (e.key === 'Enter') handleAuthSubmit();
+    });
+    $('auth-email').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('auth-password').focus();
     });
   }
 
