@@ -73,6 +73,22 @@
       return null;
     }
   }
+  // Like storageGet, but for critical bootstrap reads (profile, today's day)
+  // where treating a FETCH FAILURE the same as "doesn't exist yet" is
+  // destructive — loadApp() would create a blank record and it could later
+  // get saved over real data. This throws on genuine errors so the caller
+  // can halt instead of silently fabricating an empty state.
+  async function storageGetCritical(key) {
+    if (DEMO) return demoStore[key] != null ? JSON.parse(JSON.stringify(demoStore[key])) : null;
+    const { data, error } = await sb
+      .from('ledger_kv')
+      .select('value')
+      .eq('user_id', currentUser.id)
+      .eq('key', key)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? data.value : null;
+  }
   async function storageSet(key, obj) {
     if (DEMO) { demoStore[key] = JSON.parse(JSON.stringify(obj)); return true; }
     try {
@@ -203,6 +219,13 @@
   function toast(msg) { snack(msg || 'Saved'); }
 
   async function persistDay() {
+    // Snapshot the targets that are active right now onto today's record.
+    // Once this date is no longer "today," nothing writes to it again, so
+    // this value naturally freezes — History always shows what was true
+    // then, not whatever the target happens to be when you're looking back.
+    day.calorieTarget = currentCalorieTarget();
+    day.proteinTarget = profile.proteinTarget;
+
     if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null) {
       if (!profile.loggedDates.includes(todayKey)) {
         profile.loggedDates.push(todayKey);
@@ -1379,21 +1402,27 @@
         historyCache[dk] = d;
         const cal = (d.foods || []).reduce((s, f) => s + f.cal, 0);
         const protein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
-        const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
-        return { dk, cal, protein, calTarget, weight: d.weight, workouts: (d.workouts || []).length };
+        // Use this day's own frozen target if it has one; older records saved
+        // before target-snapshotting existed fall back to the current profile
+        // target, since no historical value was ever captured for them.
+        const calTarget = d.calorieTarget != null
+          ? d.calorieTarget
+          : (d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege);
+        const proteinTarget = d.proteinTarget != null ? d.proteinTarget : profile.proteinTarget;
+        return { dk, cal, protein, calTarget, proteinTarget, weight: d.weight, workouts: (d.workouts || []).length };
       }));
 
       el.innerHTML = '';
       historyRows.forEach(r => {
         const label = dateFromKey(r.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
         const calPct = Math.min((r.cal / r.calTarget) * 100, 100);
-        const proteinPct = Math.min((r.protein / profile.proteinTarget) * 100, 100);
+        const proteinPct = Math.min((r.protein / r.proteinTarget) * 100, 100);
 
         const row = document.createElement('button');
         row.className = 'hist-row';
         row.type = 'button';
         row.setAttribute('aria-label',
-          `${label}: ${num(r.cal)} of ${num(r.calTarget)} kcal, ${round1(r.protein)} of ${profile.proteinTarget} g protein${r.weight != null ? ', ' + r.weight + ' kg' : ''}`);
+          `${label}: ${num(r.cal)} of ${num(r.calTarget)} kcal, ${round1(r.protein)} of ${r.proteinTarget} g protein${r.weight != null ? ', ' + r.weight + ' kg' : ''}`);
         row.innerHTML = `
           <span class="hist-date">${r.dk === todayKey ? 'Today' : label}</span>
           <span class="hist-bars">
@@ -1428,7 +1457,7 @@
 
     const avgCal = window7.reduce((s, r) => s + r.cal, 0) / window7.length;
     const avgProtein = window7.reduce((s, r) => s + r.protein, 0) / window7.length;
-    const onTarget = window7.filter(r => r.cal <= r.calTarget && r.protein >= profile.proteinTarget).length;
+    const onTarget = window7.filter(r => r.cal <= r.calTarget && r.protein >= r.proteinTarget).length;
 
     tiles.innerHTML = `
       <div class="tile"><span class="tile-label">Avg calories</span><span class="tile-value">${num(avgCal)}</span><span class="tile-unit">kcal a day</span></div>
@@ -1558,8 +1587,10 @@
       : dateFromKey(dk).toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
 
     const totalProtein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
-    const calTarget = d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege;
-    const proteinTarget = profile.proteinTarget;
+    const calTarget = d.calorieTarget != null
+      ? d.calorieTarget
+      : (d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege);
+    const proteinTarget = d.proteinTarget != null ? d.proteinTarget : profile.proteinTarget;
     const pPct = Math.min((totalProtein / proteinTarget) * 100, 100);
 
     const foodsHtml = (d.foods || []).length
@@ -1874,7 +1905,15 @@
   // ---------- App bootstrap ----------
   async function loadApp() {
     let isNew = false;
-    profile = await storageGet('profile');
+    try {
+      profile = await storageGetCritical('profile');
+    } catch (e) {
+      console.error('Failed to load profile — halting to avoid overwriting real data', e);
+      $('boot').hidden = true;
+      $('app').hidden = false;
+      alert('Could not load your data. Check your connection and reload — nothing has been changed.');
+      return;
+    }
 
     if (!profile) {
       profile = defaultProfile();
@@ -1890,7 +1929,15 @@
     ensureMealsArray();
     if (!profile.loggedDates) profile.loggedDates = [];
 
-    day = await storageGet('day:' + todayKey);
+    try {
+      day = await storageGetCritical('day:' + todayKey);
+    } catch (e) {
+      console.error("Failed to load today's data — halting to avoid overwriting real data", e);
+      $('boot').hidden = true;
+      $('app').hidden = false;
+      alert("Could not load today's data. Check your connection and reload — nothing has been changed.");
+      return;
+    }
     if (!day) day = defaultDay();
 
     restoreMealDraftLocal();
