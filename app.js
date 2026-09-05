@@ -168,6 +168,7 @@
   let lastAction = null;
   let weightSeries = [];
   let weightCursor = -1;
+  let currentDetailDateKey = null;
 
   const $ = id => document.getElementById(id);
   const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1578,7 +1579,8 @@
 
   // ---------- Day detail ----------
   function openDayDetail(dk) {
-    const d = historyCache[dk];
+    currentDetailDateKey = dk;
+    const d = historyCache[dk] || (dk === todayKey ? day : null);
     if (!d) return;
     logEvent('history_day_opened');
 
@@ -1631,7 +1633,382 @@
   }
 
   function closeDayDetail() {
+    currentDetailDateKey = null;
     $('day-detail').hidden = true;
+  }
+
+  // ---------- Day report image generation ----------
+  function downloadDayReport(dk) {
+    const d = historyCache[dk] || (dk === todayKey ? day : null);
+    if (!d) {
+      snack('Could not load record for this day');
+      return;
+    }
+
+    const foods = d.foods || [];
+    const workouts = d.workouts || [];
+    const groups = groupFoodsByMeal(foods);
+
+    const totalCal = foods.reduce((s, f) => s + f.cal, 0);
+    const totalProtein = foods.reduce((s, f) => s + f.protein, 0);
+    const calTarget = d.calorieTarget != null
+      ? d.calorieTarget
+      : (d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege);
+    const proteinTarget = d.proteinTarget != null ? d.proteinTarget : profile.proteinTarget;
+    const calLeft = calTarget - totalCal;
+
+    // Estimate height
+    let estimatedH = 45 + 50 + 90 + 35 + 40 + 30; // base header, info, metrics, food title, table header
+    MEAL_ORDER.forEach(m => {
+      if (groups[m].length) {
+        estimatedH += 28; // meal group header
+        estimatedH += groups[m].length * 28; // food rows
+      }
+    });
+    if (!foods.length) estimatedH += 40;
+    else estimatedH += 45; // total row
+
+    estimatedH += 40; // workouts section header
+    if (!workouts.length) {
+      estimatedH += 40;
+    } else {
+      workouts.forEach(w => {
+        estimatedH += 26;
+        if (w.details) {
+          const numLines = Math.max(1, Math.ceil(w.details.length / 80));
+          estimatedH += numLines * 18 + 8;
+        }
+      });
+    }
+    estimatedH += 80; // footer & padding
+
+    const width = 800;
+    const height = Math.max(650, estimatedH);
+    const scale = 2; // High-DPI for crisp text
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    // Background
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+
+    function drawLine(x1, y1, x2, y2, color, lineWidth) {
+      ctx.beginPath();
+      ctx.strokeStyle = color || '#E5E7EB';
+      ctx.lineWidth = lineWidth || 1;
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    function truncate(str, maxW) {
+      let s = String(str || '');
+      if (ctx.measureText(s).width <= maxW) return s;
+      while (s.length > 3 && ctx.measureText(s + '…').width > maxW) {
+        s = s.slice(0, -1);
+      }
+      return s + '…';
+    }
+
+    function wrapText(text, x, startY, maxWidth, lineHeight) {
+      const words = String(text || '').split(/\s+/);
+      let line = '';
+      let curY = startY;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + (line ? ' ' : '') + words[n];
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && line) {
+          ctx.fillText(line, x, curY);
+          line = words[n];
+          curY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) {
+        ctx.fillText(line, x, curY);
+        curY += lineHeight;
+      }
+      return curY;
+    }
+
+    const padL = 40;
+    const padR = 760;
+    const contentW = padR - padL;
+
+    // --- 1. HEADER ---
+    let y = 45;
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('DAILY FITNESS REPORT', padL, y);
+
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#4B5563';
+    ctx.textAlign = 'right';
+    ctx.fillText('THE LEDGER', padR, y);
+
+    y += 24;
+    const fullDate = dateFromKey(dk).toLocaleDateString('en-IN', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    });
+    const dayModeText = d.dayMode === 'college' ? 'College Day' : 'Regular Day';
+    const userName = (profile && profile.name) ? profile.name : 'You';
+
+    ctx.font = '500 13px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#4B5563';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${fullDate}   ·   ${dayModeText}   ·   ${userName}`, padL, y);
+
+    y += 16;
+    drawLine(padL, y, padR, y, '#111827', 2);
+
+    // --- 2. SUMMARY METRICS CARDS ---
+    y += 18;
+    const cardGap = 12;
+    const numCards = 4;
+    const cardW = (contentW - (cardGap * (numCards - 1))) / numCards;
+    const cardH = 68;
+
+    const cards = [
+      {
+        label: 'MORNING WEIGHT',
+        val: d.weight != null ? `${d.weight} kg` : '—',
+        sub: d.weight != null ? 'Check-in recorded' : 'Not recorded'
+      },
+      {
+        label: 'SLEEP',
+        val: d.sleep != null ? `${d.sleep} hrs` : '—',
+        sub: d.sleep != null ? 'Sleep recorded' : 'Not recorded'
+      },
+      {
+        label: 'CALORIES',
+        val: `${num(totalCal)} kcal`,
+        sub: calLeft < 0 ? `${num(-calLeft)} kcal over` : `${num(calLeft)} kcal left`
+      },
+      {
+        label: 'PROTEIN',
+        val: `${round1(totalProtein)} / ${proteinTarget} g`,
+        sub: totalProtein >= proteinTarget ? 'Target met' : `${round1(proteinTarget - totalProtein)} g to go`
+      }
+    ];
+
+    cards.forEach((c, idx) => {
+      const cx = padL + idx * (cardW + cardGap);
+      ctx.fillStyle = '#F9FAFB';
+      ctx.fillRect(cx, y, cardW, cardH);
+      ctx.strokeStyle = '#E5E7EB';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx, y, cardW, cardH);
+
+      ctx.textAlign = 'left';
+      ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#6B7280';
+      ctx.fillText(c.label, cx + 10, y + 18);
+
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#111827';
+      ctx.fillText(c.val, cx + 10, y + 39);
+
+      ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#4B5563';
+      ctx.fillText(c.sub, cx + 10, y + 56);
+    });
+
+    y += cardH + 28;
+
+    // --- 3. FOOD & NUTRITION LEDGER ---
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#111827';
+    ctx.fillText('FOOD & NUTRITION LEDGER', padL, y);
+
+    y += 10;
+    drawLine(padL, y, padR, y, '#E5E7EB', 1);
+    y += 18;
+
+    // Table Columns:
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#6B7280';
+    ctx.textAlign = 'left';
+    ctx.fillText('ITEM / PORTION', padL + 8, y);
+    ctx.textAlign = 'right';
+    ctx.fillText('PROTEIN', 510, y);
+    ctx.fillText('CALORIES', 630, y);
+    ctx.fillText('BALANCE', padR - 8, y);
+
+    y += 8;
+    drawLine(padL, y, padR, y, '#D1D5DB', 1);
+
+    // Initial Allowance row
+    y += 20;
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Allowance', padL + 8, y);
+    ctx.textAlign = 'right';
+    ctx.fillText('—', 510, y);
+    ctx.fillText('—', 630, y);
+    ctx.fillText(`${num(calTarget)} kcal`, padR - 8, y);
+
+    y += 8;
+    drawLine(padL, y, padR, y, '#F3F4F6', 1);
+
+    let runningBal = calTarget;
+
+    if (!foods.length) {
+      y += 24;
+      ctx.textAlign = 'left';
+      ctx.font = 'italic 12px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#9CA3AF';
+      ctx.fillText('Nothing logged for this day.', padL + 8, y);
+      y += 12;
+    } else {
+      MEAL_ORDER.forEach(m => {
+        const mealFoods = groups[m];
+        if (!mealFoods.length) return;
+
+        y += 14;
+        // Meal Header Row
+        ctx.fillStyle = '#F3F4F6';
+        ctx.fillRect(padL, y, contentW, 22);
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#374151';
+        const mealCal = mealFoods.reduce((s, f) => s + f.cal, 0);
+        const mealPro = mealFoods.reduce((s, f) => s + f.protein, 0);
+        ctx.fillText(`${MEAL_LABELS[m].toUpperCase()}   (${num(mealCal)} kcal · ${round1(mealPro)} g protein)`, padL + 8, y + 15);
+        y += 22;
+
+        mealFoods.forEach(f => {
+          runningBal -= f.cal;
+          y += 18;
+
+          ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#1F2937';
+          ctx.textAlign = 'left';
+
+          const qtyStr = (f.qty != null && f.unit) ? ` (${f.qty} ${UNIT_LABELS[f.unit] || f.unit})` : '';
+          const brandStr = f.brand ? ` · ${f.brand}` : '';
+          const desc = truncate(`${f.name}${qtyStr}${brandStr}`, 390);
+          ctx.fillText(desc, padL + 12, y);
+
+          ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#4B5563';
+          ctx.fillText(`${round1(f.protein)} g`, 510, y);
+          ctx.fillText(`−${num(f.cal)}`, 630, y);
+          ctx.fillStyle = '#111827';
+          ctx.fillText(`${num(runningBal)}`, padR - 8, y);
+
+          y += 6;
+          drawLine(padL, y, padR, y, '#F3F4F6', 1);
+        });
+      });
+
+      // Closing Summary Row
+      y += 8;
+      ctx.fillStyle = '#F9FAFB';
+      ctx.fillRect(padL, y, contentW, 30);
+      ctx.strokeStyle = '#D1D5DB';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padL, y, contentW, 30);
+
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#111827';
+      ctx.fillText(`TOTAL CONSUMED: ${num(totalCal)} kcal · ${round1(totalProtein)} g protein`, padL + 10, y + 19);
+
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+      const balStr = runningBal < 0
+        ? `FINAL BALANCE: ${num(-runningBal)} kcal OVER`
+        : `FINAL BALANCE: ${num(runningBal)} kcal LEFT`;
+      ctx.fillStyle = runningBal < 0 ? '#B91C1C' : '#111827';
+      ctx.fillText(balStr, padR - 10, y + 19);
+
+      y += 30;
+    }
+
+    // --- 4. TRAINING & WORKOUTS ---
+    y += 28;
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#111827';
+    ctx.fillText('TRAINING & WORKOUTS', padL, y);
+
+    y += 10;
+    drawLine(padL, y, padR, y, '#E5E7EB', 1);
+
+    if (!workouts.length) {
+      y += 24;
+      ctx.font = 'italic 12px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#9CA3AF';
+      ctx.fillText('No training logged for this day.', padL + 8, y);
+      y += 16;
+    } else {
+      workouts.forEach((w, i) => {
+        y += 20;
+        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#111827';
+        ctx.fillText(`${i + 1}. ${w.name}`, padL + 8, y);
+
+        if (w.details) {
+          y += 16;
+          ctx.font = '400 12px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#4B5563';
+          y = wrapText(w.details, padL + 24, y, contentW - 30, 16);
+        } else {
+          y += 6;
+        }
+        drawLine(padL, y, padR, y, '#F3F4F6', 1);
+      });
+    }
+
+    // --- 5. FOOTER ---
+    y += 30;
+    drawLine(padL, y, padR, y, '#E5E7EB', 1);
+    y += 18;
+
+    ctx.textAlign = 'left';
+    ctx.font = '400 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#9CA3AF';
+    const now = new Date();
+    const generatedStr = `Generated by The Ledger · ${now.toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    })} at ${now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
+    ctx.fillText(generatedStr, padL, y);
+
+    ctx.textAlign = 'right';
+    ctx.fillText('Fitness Tracking Report', padR, y);
+
+    // Download as PNG
+    canvas.toBlob(blob => {
+      if (!blob) {
+        snack('Could not generate report image');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `ledger-report-${dk}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast(`Report saved: ledger-report-${dk}.png`);
+      logEvent('report_downloaded', { dateKey: dk });
+    }, 'image/png');
   }
 
   // ---------- You ----------
@@ -2063,6 +2440,12 @@
       });
     });
     $('day-detail-close').addEventListener('click', closeDayDetail);
+    $('day-detail-save-btn').addEventListener('click', () => {
+      if (currentDetailDateKey) downloadDayReport(currentDetailDateKey);
+    });
+    $('day-detail-save-full-btn').addEventListener('click', () => {
+      if (currentDetailDateKey) downloadDayReport(currentDetailDateKey);
+    });
     $('day-detail').addEventListener('click', e => {
       if (e.target.id === 'day-detail') closeDayDetail();
     });

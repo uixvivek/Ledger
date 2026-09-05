@@ -1581,6 +1581,13 @@ body {
   margin-bottom: 18px;
 }
 
+.sheet-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .sheet-titles {
   flex: 1;
   min-width: 0;
