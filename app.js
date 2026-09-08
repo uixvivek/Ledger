@@ -161,13 +161,11 @@
   let balanceView = 'left';
   let displayedBalance = null;
   let displayedBalanceView = null;
-  let historyView = 'days';
+  let streakCalendarDate = new Date();
   let sheetView = 'browse';
   let qtyFood = null;
   let qtyReplaceEntryId = null;
   let lastAction = null;
-  let weightSeries = [];
-  let weightCursor = -1;
   let currentDetailDateKey = null;
 
   const $ = id => document.getElementById(id);
@@ -1366,12 +1364,9 @@
   }
 
   // ---------- History ----------
+  // ---------- History ----------
   function renderHistoryView() {
-    $('history-days').hidden = historyView !== 'days';
-    $('history-trends').hidden = historyView !== 'trends';
-    document.querySelectorAll('.seg-btn[data-hview]').forEach(b => {
-      b.classList.toggle('is-on', b.dataset.hview === historyView);
-    });
+    // Single view in history tab - no-op for backward compatibility
   }
 
   async function renderHistory() {
@@ -1383,7 +1378,8 @@
 
       if (!kvRows.length) {
         el.innerHTML = '<p class="empty"><strong>Your record starts today</strong>Log something and it shows up here.</p>';
-        renderTrends();
+        renderHistoryAverages();
+        renderStreakCalendar();
         return;
       }
 
@@ -1395,7 +1391,7 @@
         await storageSet('profile', profile);
       }
 
-      const sortedDates = [...combinedDates].reverse().slice(0, CHART_POINTS);
+      const sortedDates = [...combinedDates].reverse().slice(0, 30);
 
       historyRows = await Promise.all(sortedDates.map(async dk => {
         const found = kvRows.find(r => r.key === 'day:' + dk);
@@ -1403,9 +1399,6 @@
         historyCache[dk] = d;
         const cal = (d.foods || []).reduce((s, f) => s + f.cal, 0);
         const protein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
-        // Use this day's own frozen target if it has one; older records saved
-        // before target-snapshotting existed fall back to the current profile
-        // target, since no historical value was ever captured for them.
         const calTarget = d.calorieTarget != null
           ? d.calorieTarget
           : (d.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege);
@@ -1437,150 +1430,111 @@
       });
 
       renderHeader();
-      renderTrends();
+      renderHistoryAverages();
+      renderStreakCalendar();
 
     } catch (e) {
       console.error('Failed to load history', e);
       el.innerHTML = '<p class="empty"><strong>Could not load your record</strong>Check your connection and open History again.</p>';
+      renderHistoryAverages();
+      renderStreakCalendar();
     }
   }
 
-  function renderTrends() {
-    const window7 = historyRows.slice(0, TREND_WINDOW);
-    const tiles = $('trend-tiles');
+  // ---------- 7-Day Averages (Weekly rolling) ----------
+  function renderHistoryAverages() {
+    const avgCalEl = $('hist-avg-cal');
+    const avgProEl = $('hist-avg-pro');
+    if (!avgCalEl || !avgProEl) return;
 
+    // Rolling 7-day average of calories and protein across last 7 logged days
+    const window7 = historyRows.slice(0, 7);
     if (!window7.length) {
-      tiles.innerHTML = '';
-      $('weight-delta').textContent = '';
-      $('weight-chart').innerHTML = '<p class="empty"><strong>No days logged yet</strong>Trends need a few days of data.</p>';
+      avgCalEl.textContent = '—';
+      avgProEl.textContent = '—';
       return;
     }
 
-    const avgCal = window7.reduce((s, r) => s + r.cal, 0) / window7.length;
-    const avgProtein = window7.reduce((s, r) => s + r.protein, 0) / window7.length;
-    const onTarget = window7.filter(r => r.cal <= r.calTarget && r.protein >= r.proteinTarget).length;
+    const avgCal = window7.reduce((s, r) => s + (r.cal || 0), 0) / window7.length;
+    const avgProtein = window7.reduce((s, r) => s + (r.protein || 0), 0) / window7.length;
 
-    tiles.innerHTML = `
-      <div class="tile"><span class="tile-label">Avg calories</span><span class="tile-value">${num(avgCal)}</span><span class="tile-unit">kcal a day</span></div>
-      <div class="tile"><span class="tile-label">Avg protein</span><span class="tile-value">${round1(avgProtein)}</span><span class="tile-unit">g a day</span></div>
-      <div class="tile"><span class="tile-label">On target</span><span class="tile-value">${onTarget}</span><span class="tile-unit">of ${window7.length} ${plural(window7.length, 'day', 'days')}</span></div>`;
-
-    renderWeightChart();
+    avgCalEl.textContent = num(avgCal);
+    avgProEl.textContent = round1(avgProtein);
   }
 
-  // ---------- Weight chart ----------
-  function renderWeightChart() {
-    const host = $('weight-chart');
-    weightSeries = historyRows
-      .filter(r => typeof r.weight === 'number')
-      .slice(0, CHART_POINTS)
-      .reverse()
-      .map(r => ({ dk: r.dk, w: r.weight }));
+  // ---------- Streak Calendar ----------
+  function renderStreakCalendar(viewDate) {
+    const gridEl = $('streak-calendar-grid');
+    const monthLabelEl = $('cal-month-label');
+    const countEl = $('hist-streak-count');
+    const summaryEl = $('cal-month-summary');
+    if (!gridEl) return;
 
-    const deltaEl = $('weight-delta');
+    if (!viewDate) viewDate = streakCalendarDate;
+    const y = viewDate.getFullYear();
+    const m = viewDate.getMonth();
 
-    if (weightSeries.length < 2) {
-      deltaEl.textContent = weightSeries.length === 1 ? `${weightSeries[0].w} kg` : '';
-      host.innerHTML = '<p class="empty"><strong>Not enough weigh-ins yet</strong>Log your morning weight two days running to see the trend.</p>';
-      return;
+    if (monthLabelEl) {
+      monthLabelEl.textContent = viewDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
     }
 
-    const first = weightSeries[0], last = weightSeries[weightSeries.length - 1];
-    const delta = round1(last.w - first.w);
-    const days = Math.round((dateFromKey(last.dk) - dateFromKey(first.dk)) / 86400000);
-    deltaEl.textContent = `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${Math.abs(delta)} kg over ${days} ${plural(days, 'day', 'days')}`;
+    const streak = computeStreak(profile.loggedDates || []);
+    if (countEl) countEl.textContent = streak;
 
-    // Geometry. Height includes the x-axis band so nothing is clipped.
-    const W = 320, H = 176, padL = 38, padR = 16, padT = 16, padB = 38;
-    const pw = W - padL - padR, ph = H - padT - padB;
+    const loggedSet = new Set(profile.loggedDates || []);
 
-    const ws = weightSeries.map(p => p.w);
-    const lo0 = Math.min.apply(null, ws), hi0 = Math.max.apply(null, ws);
-    let span = hi0 - lo0;
-    if (span < 0.6) span = 0.6;
-    const lo = lo0 - span * 0.25, hi = hi0 + span * 0.25;
+    const firstDay = new Date(y, m, 1);
+    const totalDays = new Date(y, m + 1, 0).getDate();
+    const startOffset = (firstDay.getDay() + 6) % 7;
 
-    const x = i => padL + (weightSeries.length === 1 ? pw / 2 : (i / (weightSeries.length - 1)) * pw);
-    const y = v => padT + ph - ((v - lo) / (hi - lo)) * ph;
+    gridEl.innerHTML = '';
 
-    const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
-    let grid = '';
-    ticks.forEach(t => {
-      grid += `<line class="chart-grid" x1="${padL}" y1="${y(t).toFixed(1)}" x2="${padL + pw}" y2="${y(t).toFixed(1)}"/>`
-        + `<text class="chart-tick" x="${padL - 8}" y="${(y(t) + 3.5).toFixed(1)}" text-anchor="end">${round1(t)}</text>`;
-    });
+    for (let i = 0; i < startOffset; i++) {
+      const empty = document.createElement('div');
+      empty.className = 'cal-day is-empty';
+      empty.setAttribute('aria-hidden', 'true');
+      gridEl.appendChild(empty);
+    }
 
-    const path = weightSeries.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.w).toFixed(1)}`).join(' ');
+    let monthLoggedCount = 0;
 
-    const dots = weightSeries.map((p, i) =>
-      `<circle class="chart-dot" cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="4"/>`).join('');
+    for (let d = 1; d <= totalDays; d++) {
+      const dk = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const isLogged = loggedSet.has(dk);
+      const isToday = dk === todayKey;
+      if (isLogged) monthLoggedCount++;
 
-    // ~24px hit targets, keyboard-reachable, each announcing its own value.
-    const hits = weightSeries.map((p, i) => {
-      const label = dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-      return `<circle class="chart-hit" data-i="${i}" cx="${x(i).toFixed(1)}" cy="${y(p.w).toFixed(1)}" r="12" tabindex="0" role="img" aria-label="${label}: ${p.w} kg"/>`;
-    }).join('');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cal-day${isLogged ? ' is-logged' : ''}${isToday ? ' is-today' : ''}`;
+      btn.textContent = d;
+      btn.setAttribute('data-dk', dk);
 
-    const firstLabel = dateFromKey(first.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-    const lastLabel = dateFromKey(last.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-    const axis = `<line class="chart-axis" x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}"/>`
-      + `<text class="chart-tick" x="${padL}" y="${padT + ph + 18}" text-anchor="start">${firstLabel}</text>`
-      + `<text class="chart-tick" x="${padL + pw}" y="${padT + ph + 18}" text-anchor="end">${lastLabel}</text>`;
+      const dayDate = new Date(y, m, d);
+      const dayLabel = dayDate.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+      btn.setAttribute('aria-label', `${dayLabel}: ${isLogged ? 'Logged' : 'Not logged'}${isToday ? ', Today' : ''}`);
 
-    // Only the endpoint is direct-labelled; the rest read via the axis and readout.
-    const endLabelX = Math.min(x(weightSeries.length - 1), padL + pw - 4);
-    const endLabel = `<text class="chart-endpoint" x="${endLabelX.toFixed(1)}" y="${(y(last.w) - 12).toFixed(1)}" text-anchor="end">${last.w} kg</text>`;
+      if (isLogged) {
+        btn.title = `${dayLabel} — Tap to view details`;
+        btn.addEventListener('click', () => openDayDetail(dk));
+      }
 
-    const rows = weightSeries.slice().reverse().map(p =>
-      `<tr><td>${dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</td><td>${p.w}</td></tr>`).join('');
+      gridEl.appendChild(btn);
+    }
 
-    host.innerHTML = `
-      <div class="chart-readout">
-        <span class="chart-readout-value" id="chart-value">${last.w} kg</span>
-        <span class="chart-readout-date" id="chart-date">${lastLabel}</span>
-      </div>
-      <svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Morning weight over the last ${weightSeries.length} weigh-ins">
-        ${grid}${axis}
-        <line class="chart-cursor" id="chart-cursor" x1="0" y1="${padT}" x2="0" y2="${padT + ph}" style="display:none"/>
-        <path class="chart-line" d="${path}"/>
-        ${dots}${endLabel}${hits}
-      </svg>
-      <table class="chart-table">
-        <caption>Every weigh-in</caption>
-        <thead><tr><th scope="col">Day</th><th scope="col">Weight (kg)</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-
-    const cursor = host.querySelector('#chart-cursor');
-    host.querySelectorAll('.chart-hit').forEach(c => {
-      const show = () => {
-        const i = parseInt(c.dataset.i, 10);
-        weightCursor = i;
-        const p = weightSeries[i];
-        host.querySelector('#chart-value').textContent = `${p.w} kg`;
-        host.querySelector('#chart-date').textContent = dateFromKey(p.dk).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-        cursor.setAttribute('x1', x(i).toFixed(1));
-        cursor.setAttribute('x2', x(i).toFixed(1));
-        cursor.style.display = '';
-      };
-      const clear = () => {
-        weightCursor = -1;
-        host.querySelector('#chart-value').textContent = `${last.w} kg`;
-        host.querySelector('#chart-date').textContent = lastLabel;
-        cursor.style.display = 'none';
-      };
-      c.addEventListener('pointerenter', show);
-      c.addEventListener('pointerdown', show);
-      c.addEventListener('focus', show);
-      c.addEventListener('pointerleave', clear);
-      c.addEventListener('blur', clear);
-    });
+    if (summaryEl) {
+      summaryEl.textContent = `${monthLoggedCount} ${plural(monthLoggedCount, 'day', 'days')} logged`;
+    }
   }
 
   // ---------- Day detail ----------
-  function openDayDetail(dk) {
+  async function openDayDetail(dk) {
     currentDetailDateKey = dk;
-    const d = historyCache[dk] || (dk === todayKey ? day : null);
+    let d = historyCache[dk] || (dk === todayKey ? day : null);
+    if (!d) {
+      d = await storageGet('day:' + dk);
+      if (d) historyCache[dk] = d;
+    }
     if (!d) return;
     logEvent('history_day_opened');
 
@@ -2431,14 +2385,21 @@
       persistMealDraftLocal();
     });
 
-    // ----- History -----
-    document.querySelectorAll('.seg-btn[data-hview]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        historyView = btn.dataset.hview;
-        renderHistoryView();
-        logEvent('history_view', { view: historyView });
+    // ----- History streak calendar navigation -----
+    const prevBtn = $('cal-prev-btn');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        streakCalendarDate.setMonth(streakCalendarDate.getMonth() - 1);
+        renderStreakCalendar(streakCalendarDate);
       });
-    });
+    }
+    const nextBtn = $('cal-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        streakCalendarDate.setMonth(streakCalendarDate.getMonth() + 1);
+        renderStreakCalendar(streakCalendarDate);
+      });
+    }
     $('day-detail-close').addEventListener('click', closeDayDetail);
     $('day-detail-save-btn').addEventListener('click', () => {
       if (currentDetailDateKey) downloadDayReport(currentDetailDateKey);

@@ -276,26 +276,78 @@
             <span class="eyebrow">Your record</span>
             <h1 class="stmt-title">History</h1>
           </div>
-          <div class="seg" role="group" aria-label="History view">
-            <button class="seg-btn is-on" type="button" data-hview="days">Days</button>
-            <button class="seg-btn" type="button" data-hview="trends">Trends</button>
+        </div>
+
+        <!-- Overview: 7-Day Averages & Streak Calendar -->
+        <div class="hist-overview">
+          <!-- 7-Day Averages -->
+          <div class="hist-stats">
+            <div class="hist-stat-card">
+              <span class="hist-stat-label">Avg Calories</span>
+              <div class="hist-stat-value-group">
+                <span class="hist-stat-val" id="hist-avg-cal">—</span>
+                <span class="hist-stat-unit">kcal</span>
+              </div>
+              <span class="hist-stat-sub">Last 7 days</span>
+            </div>
+            <div class="hist-stat-card">
+              <span class="hist-stat-label">Avg Protein</span>
+              <div class="hist-stat-value-group">
+                <span class="hist-stat-val" id="hist-avg-pro">—</span>
+                <span class="hist-stat-unit">g</span>
+              </div>
+              <span class="hist-stat-sub">Last 7 days</span>
+            </div>
+          </div>
+
+          <!-- Streak Calendar Card -->
+          <div class="streak-card">
+            <div class="streak-card-head">
+              <div class="streak-pill" id="hist-streak-pill">
+                <svg class="streak-fire" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.001 2.002c-.52 0-1.02.26-1.32.7-.3.44-.34 1-.11 1.48.55 1.15.9 2.4.9 3.82 0 2.21-1.79 4-4 4-.69 0-1.34-.17-1.92-.47-.46-.24-1.02-.2-1.44.11-.42.31-.62.83-.51 1.34.42 1.94 1.54 3.65 3.09 4.79C7.43 18.3 8.35 19.3 9.4 20c.8.53 1.7.88 2.65.98.31.03.62.03.93 0 3.73-.39 6.84-3.1 7.74-6.73.54-2.18.25-4.43-.81-6.35-.38-.69-.96-1.33-1.63-1.89-1.29-1.08-2.08-2.67-2.19-4.39-.03-.52-.35-.98-.82-1.2-.38-.18-.84-.19-1.27-.19z" />
+                </svg>
+                <span class="streak-pill-text"><strong id="hist-streak-count">0</strong> day streak</span>
+              </div>
+
+              <div class="cal-nav">
+                <button type="button" class="cal-nav-btn" id="cal-prev-btn" aria-label="Previous month">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <span class="cal-month-title" id="cal-month-label">September 2026</span>
+                <button type="button" class="cal-nav-btn" id="cal-next-btn" aria-label="Next month">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Calendar Grid -->
+            <div class="streak-grid-wrap">
+              <div class="cal-weekdays">
+                <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+              </div>
+              <div class="cal-days-grid" id="streak-calendar-grid">
+                <!-- Dynamically populated by app.js -->
+              </div>
+            </div>
+
+            <!-- Legend & Info -->
+            <div class="streak-legend">
+              <span class="streak-legend-item">
+                <span class="legend-swatch is-logged"></span> Logged
+              </span>
+              <span class="streak-legend-item">
+                <span class="legend-swatch is-today"></span> Today
+              </span>
+              <span class="streak-legend-summary" id="cal-month-summary">0 days logged</span>
+            </div>
           </div>
         </div>
 
-        <div id="history-days">
+        <!-- History Log of Each Day -->
+        <div class="hist-list-wrap">
           <p class="sec-note">Tap a day to see what you logged.</p>
           <div class="card card-flush" id="history-list"></div>
-        </div>
-
-        <div id="history-trends" hidden>
-          <div class="tiles" id="trend-tiles"></div>
-          <section class="sec">
-            <div class="sec-head">
-              <span class="eyebrow">Weight</span>
-              <span class="sec-meta" id="weight-delta"></span>
-            </div>
-            <div class="card" id="weight-chart"></div>
-          </section>
         </div>
 
       </section>

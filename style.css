@@ -846,6 +846,7 @@ body {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
 }
 
@@ -1232,170 +1233,303 @@ body {
   font-weight: 400;
 }
 
-/* ── Trend tiles ───────────────────────────────────────── */
+/* ── History Overview: 7-Day Averages & Streak Calendar ─────── */
 
-.tiles {
+.hist-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.hist-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
-.tile {
+.hist-stat-card {
   background: var(--ink-700);
   border: 1px solid var(--ink-500);
-  border-radius: var(--r-ctrl);
-  padding: 13px 12px;
-}
-
-.tile-label {
-  display: block;
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  margin-bottom: 7px;
-}
-
-.tile-value {
-  display: block;
-  font-family: var(--wide);
-  font-variation-settings: 'wdth' 100, 'wght' 700;
-  font-variant-numeric: proportional-nums;
-  font-size: 1.3rem;
-  line-height: 1;
-  color: var(--ink-0);
-}
-
-.tile-unit {
-  display: block;
-  font-size: 0.66rem;
-  color: var(--ink-2);
-  margin-top: 4px;
-}
-
-/* ── Weight chart ──────────────────────────────────────── */
-
-.chart {
-  width: 100%;
-  display: block;
-  overflow: visible;
-}
-
-.chart-grid {
-  stroke: var(--ink-500);
-  stroke-width: 1;
-  shape-rendering: crispEdges;
-}
-
-.chart-axis {
-  stroke: var(--ink-450);
-  stroke-width: 1;
-  shape-rendering: crispEdges;
-}
-
-.chart-line {
-  fill: none;
-  stroke: var(--steel);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.chart-dot {
-  fill: var(--steel);
-  stroke: var(--ink-700);
-  stroke-width: 2;
-}
-
-.chart-hit {
-  fill: transparent;
-}
-
-.chart-tick {
-  font-family: var(--wide);
-  font-variation-settings: 'wdth' 100, 'wght' 500;
-  font-variant-numeric: tabular-nums;
-  font-size: 10px;
-  fill: var(--ink-2);
-}
-
-.chart-endpoint {
-  font-family: var(--wide);
-  font-variation-settings: 'wdth' 100, 'wght' 700;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  fill: var(--steel-text);
-}
-
-.chart-cursor {
-  stroke: var(--ink-450);
-  stroke-width: 1;
-}
-
-.chart-readout {
+  border-radius: var(--r-card);
+  padding: 14px 15px;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  min-height: 22px;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+  transition: border-color 0.15s ease;
 }
 
-.chart-readout-value {
-  font-family: var(--wide);
-  font-variation-settings: 'wdth' 100, 'wght' 700;
-  font-variant-numeric: tabular-nums;
-  font-size: 1.05rem;
-  color: var(--ink-0);
+.hist-stat-card:hover {
+  border-color: var(--ink-450);
 }
 
-.chart-readout-date {
-  font-size: 0.75rem;
-  color: var(--ink-2);
-}
-
-.chart-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: 14px;
-  font-size: 0.78rem;
-}
-
-.chart-table caption {
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-  text-align: left;
-  padding-bottom: 8px;
-}
-
-.chart-table th,
-.chart-table td {
-  text-align: left;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--ink-500);
-  color: var(--ink-1);
-  font-weight: 400;
-}
-
-.chart-table th {
-  font-size: 0.66rem;
+.hist-stat-label {
+  font-size: 0.63rem;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
 
-.chart-table td:last-child,
-.chart-table th:last-child {
-  text-align: right;
+.hist-stat-value-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hist-stat-val {
+  font-family: var(--wide);
+  font-variation-settings: 'wdth' 100, 'wght' 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.45rem;
+  line-height: 1.1;
+  color: var(--ink-0);
+}
+
+.hist-stat-card:first-child .hist-stat-val {
+  color: var(--brass);
+}
+
+.hist-stat-card:last-child .hist-stat-val {
+  color: var(--mint);
+}
+
+.hist-stat-unit {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.hist-stat-sub {
+  font-size: 0.66rem;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+/* ── Streak Calendar Card ───────────────────────────────── */
+
+.streak-card {
+  background: var(--ink-700);
+  border: 1px solid var(--ink-500);
+  border-radius: var(--r-card);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.streak-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(217, 164, 65, 0.12);
+  border: 1px solid rgba(217, 164, 65, 0.35);
+  padding: 5px 11px;
+  border-radius: 999px;
+  color: var(--brass);
+}
+
+.streak-fire {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.streak-pill-text {
+  font-family: var(--wide);
+  font-variation-settings: 'wdth' 100, 'wght' 600;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.streak-pill-text strong {
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.chart-table tr:last-child td {
-  border-bottom: none;
+.cal-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-month-title {
+  font-family: var(--wide);
+  font-variation-settings: 'wdth' 100, 'wght' 600;
+  font-size: 0.84rem;
+  color: var(--ink-0);
+  min-width: 116px;
+  text-align: center;
+  user-select: none;
+}
+
+.cal-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--ink-500);
+  background: var(--ink-600);
+  color: var(--ink-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+
+.cal-nav-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cal-nav-btn:hover {
+  border-color: var(--brass);
+  color: var(--ink-0);
+  background: var(--ink-500);
+}
+
+.streak-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  user-select: none;
+}
+
+.cal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.cal-day {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--wide);
+  font-variation-settings: 'wdth' 100, 'wght' 500;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  background: var(--ink-800);
+  border: 1px solid var(--ink-600);
+  padding: 0;
+  cursor: default;
+  transition: all 0.15s ease;
+  position: relative;
+  user-select: none;
+}
+
+.cal-day.is-empty {
+  opacity: 0.15;
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}
+
+.cal-day.is-today {
+  border-color: var(--brass);
+  color: var(--ink-0);
+  font-weight: 700;
+}
+
+.cal-day.is-logged {
+  background: rgba(62, 186, 134, 0.14);
+  border-color: rgba(62, 186, 134, 0.45);
+  color: var(--mint);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cal-day.is-logged::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 4px var(--mint);
+}
+
+.cal-day.is-logged:hover {
+  background: rgba(62, 186, 134, 0.28);
+  border-color: var(--mint);
+  transform: scale(1.06);
+}
+
+.cal-day.is-logged.is-today {
+  box-shadow: 0 0 0 1px var(--brass);
+}
+
+.streak-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.68rem;
+  color: var(--ink-2);
+  padding-top: 10px;
+  border-top: 1px solid var(--ink-600);
+  flex-wrap: wrap;
+}
+
+.streak-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.legend-swatch.is-logged {
+  background: var(--mint);
+  box-shadow: 0 0 4px var(--mint);
+}
+
+.legend-swatch.is-today {
+  border: 1px solid var(--brass);
+  background: var(--ink-800);
+}
+
+.streak-legend-summary {
+  margin-left: auto;
+  font-family: var(--wide);
+  font-size: 0.72rem;
+  color: var(--ink-1);
+}
+
+.hist-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* ── Folds (You tab) ───────────────────────────────────── */
@@ -2055,8 +2189,8 @@ body {
     padding-right: 14px;
   }
 
-  .tiles {
-    grid-template-columns: 1fr 1fr;
+  .hist-stats {
+    grid-template-columns: 1fr;
   }
 
   .log-btn span {
