@@ -2181,6 +2181,45 @@ body {
   background: var(--brass-wash);
 }
 
+/* ── Export preset chips ───────────────────────────────── */
+
+.export-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preset-chip {
+  appearance: none;
+  background: var(--ink-700);
+  border: 1px solid var(--ink-500);
+  border-radius: 20px;
+  color: var(--ink-1);
+  font-family: var(--wide);
+  font-variation-settings: 'wdth' 100, 'wght' 500;
+  font-size: 0.76rem;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.preset-chip:hover {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+
+.preset-chip.is-active {
+  background: var(--brass-wash);
+  border-color: var(--brass);
+  color: var(--brass);
+}
+
+/* Style date inputs to match field inputs */
+input[type="date"] {
+  color-scheme: dark;
+}
+
 /* ── Small screens ─────────────────────────────────────── */
 
 @media (max-width: 359px) {

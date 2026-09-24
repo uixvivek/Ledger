@@ -498,6 +498,44 @@
         </div>
 
         <div class="fold">
+          <button class="fold-toggle" data-target="fold-export" type="button" aria-expanded="false">
+            <span>Export data</span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <div class="fold-body" id="fold-export" hidden>
+            <div class="card">
+              <span class="eyebrow">Export to CSV</span>
+              <p class="card-note">Download your daily calories, protein, weight and sleep for any period. One row per day.</p>
+              <div class="stack">
+                <div class="field-grid">
+                  <label class="field">
+                    <span class="field-label">From</span>
+                    <input type="date" id="export-from" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">To</span>
+                    <input type="date" id="export-to" />
+                  </label>
+                </div>
+                <div class="export-presets" id="export-presets">
+                  <button class="preset-chip is-active" type="button" data-days="30">Last 30 days</button>
+                  <button class="preset-chip" type="button" data-days="7">Last 7 days</button>
+                  <button class="preset-chip" type="button" data-days="90">Last 90 days</button>
+                  <button class="preset-chip" type="button" data-days="0">All time</button>
+                </div>
+                <button class="btn btn-primary btn-block" id="export-csv-btn" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;vertical-align:middle;margin-right:6px;"><path d="M12 3v13m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  Download CSV
+                </button>
+                <p class="form-note" id="export-status" hidden></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fold">
           <button class="fold-toggle" data-target="fold-data" type="button" aria-expanded="false">
             <span>Data and account</span>
             <svg class="chev" viewBox="0 0 24 24" aria-hidden="true">

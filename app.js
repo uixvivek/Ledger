@@ -2085,6 +2085,99 @@
     showBackupStatus('Backup downloaded.');
   }
 
+  // ---------- CSV Export ----------
+  function setExportDates(fromKey, toKey) {
+    $('export-from').value = fromKey;
+    $('export-to').value = toKey;
+  }
+
+  function applyExportPreset(days) {
+    const to = new Date();
+    const toKey = fmtKey(to);
+    if (days === 0) {
+      setExportDates('', toKey);
+    } else {
+      const from = new Date();
+      from.setDate(from.getDate() - (days - 1));
+      setExportDates(fmtKey(from), toKey);
+    }
+  }
+
+  function initExportDates() {
+    // Default: last 30 days
+    applyExportPreset(30);
+  }
+
+  async function exportCsv() {
+    const fromVal = $('export-from').value;  // 'YYYY-MM-DD' or ''
+    const toVal   = $('export-to').value;    // 'YYYY-MM-DD'
+    const statusEl = $('export-status');
+
+    const btn = $('export-csv-btn');
+    btn.disabled = true;
+    statusEl.hidden = true;
+
+    try {
+      const rows = await fetchDayRows();
+      const filtered = rows
+        .filter(r => r.key.startsWith('day:'))
+        .map(r => ({ dateKey: r.key.slice(4), value: r.value }))
+        .filter(r => {
+          if (fromVal && r.dateKey < fromVal) return false;
+          if (toVal   && r.dateKey > toVal)   return false;
+          return true;
+        })
+        .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+      if (!filtered.length) {
+        statusEl.textContent = 'No data found for that period.';
+        statusEl.className = 'form-note';
+        statusEl.hidden = false;
+        return;
+      }
+
+      const lines = ['date,calories_kcal,protein_g,weight_kg,sleep_hrs'];
+      filtered.forEach(({ dateKey, value }) => {
+        const d = value || {};
+        const foods = d.foods || [];
+        const cal  = foods.reduce((s, f) => s + (f.cal     || 0), 0);
+        const prot = foods.reduce((s, f) => s + (f.protein || 0), 0);
+        lines.push([
+          dateKey,
+          Math.round(cal),
+          Math.round(prot * 10) / 10,
+          d.weight  != null ? d.weight  : '',
+          d.sleep   != null ? d.sleep   : ''
+        ].join(','));
+      });
+
+      const csv  = lines.join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      const from = fromVal || 'start';
+      const to   = toVal   || fmtKey(new Date());
+      a.href     = url;
+      a.download = `ledger-export-${from}-to-${to}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      logEvent('csv_exported', { rows: filtered.length, from: fromVal, to: toVal });
+      statusEl.textContent = `✓ ${filtered.length} day${filtered.length === 1 ? '' : 's'} exported`;
+      statusEl.className = 'form-note';
+      statusEl.hidden = false;
+    } catch (e) {
+      console.error('CSV export failed', e);
+      statusEl.textContent = 'Export failed — check your connection.';
+      statusEl.className = 'form-note is-error';
+      statusEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function showBackupStatus(msg, isError) {
     const el = $('backup-status');
     if (!el) return;
@@ -2522,6 +2615,23 @@
       snack(`${name} added to your usuals`);
       logEvent('food_added', { source: 'library' });
     });
+
+    // ----- You: export CSV -----
+    initExportDates();
+    document.querySelectorAll('.preset-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.preset-chip').forEach(c => c.classList.remove('is-active'));
+        chip.classList.add('is-active');
+        applyExportPreset(parseInt(chip.dataset.days, 10));
+      });
+    });
+    // Typing custom dates removes active preset highlight
+    ['export-from', 'export-to'].forEach(id => {
+      $(id).addEventListener('change', () => {
+        document.querySelectorAll('.preset-chip').forEach(c => c.classList.remove('is-active'));
+      });
+    });
+    $('export-csv-btn').addEventListener('click', exportCsv);
 
     // ----- You: data and account -----
     $('export-btn').addEventListener('click', exportBackup);
