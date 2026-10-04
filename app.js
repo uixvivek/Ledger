@@ -633,7 +633,7 @@
     const streak = computeStreak(profile.loggedDates);
     $('streak-num').textContent = streak;
     $('streak-plural').textContent = streak === 1 ? '' : 's';
-    $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
+    $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
     $('you-name').textContent = profile.name || 'You';
   }
 
