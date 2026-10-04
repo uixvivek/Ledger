@@ -981,6 +981,8 @@
     opts = opts || {};
     $('log-sheet').hidden = false;
     $('teach-panel').hidden = true;
+    $('quick-log-panel').hidden = true;
+    $('quick-log-btn').hidden = false;
     renderMealSeg();
     renderDraftBanner();
     if (!opts.silent) {
@@ -995,6 +997,7 @@
   function closeLogSheet() {
     $('log-sheet').hidden = true;
     $('teach-panel').hidden = true;
+    closeQuickLog();
     qtyFood = null;
     qtyReplaceEntryId = null;
   }
@@ -1004,8 +1007,14 @@
     $('view-browse').hidden = v !== 'browse';
     $('view-qty').hidden = v !== 'quantity';
     $('view-builder').hidden = v !== 'builder';
-    const sheet = document.querySelector('#log-sheet .sheet');
-    if (sheet) sheet.scrollTop = 0;
+    // scroll-to-top for the appropriate scrollable container
+    if (v === 'browse') {
+      const sr = $('search-results');
+      if (sr) sr.scrollTop = 0;
+    } else {
+      const sheet = document.querySelector('#log-sheet .sheet');
+      if (sheet) sheet.scrollTop = 0;
+    }
     if (v === 'builder') renderMealDraft();
   }
 
@@ -1137,6 +1146,52 @@
     $('teach-panel').hidden = true;
     ['teach-ref-qty', 'teach-cal', 'teach-protein', 'teach-brand'].forEach(id => $(id).value = '');
     $('teach-error').textContent = '';
+  }
+
+  // ---------- Quick log (one-off, never saved to library) ----------
+  function openQuickLog() {
+    $('quick-log-panel').hidden = false;
+    $('quick-log-btn').hidden = true;
+    // close teach panel if open
+    $('teach-panel').hidden = true;
+    $('ql-name').focus();
+    logEvent('quick_log_opened');
+  }
+
+  function closeQuickLog() {
+    $('quick-log-panel').hidden = true;
+    $('quick-log-btn').hidden = false;
+    ['ql-name', 'ql-cal', 'ql-protein'].forEach(id => $(id).value = '');
+    $('ql-error').textContent = '';
+  }
+
+  function logQuickEntry() {
+    const name = ($('ql-name').value || '').trim();
+    const cal  = parseFloat($('ql-cal').value) || 0;
+    const protein = parseFloat($('ql-protein').value) || 0;
+    const err  = $('ql-error');
+
+    if (!name) { err.textContent = 'Give the item a name.'; $('ql-name').focus(); return; }
+    if (cal <= 0 && protein <= 0) { err.textContent = 'Enter calories, protein, or both.'; $('ql-cal').focus(); return; }
+
+    const entry = {
+      id: generateEntryId(),
+      name,
+      cal,
+      protein,
+      meal: currentMeal,
+      qty: null,
+      unit: null,
+      temporary: true   // flag: not in library, just a one-off
+    };
+    day.foods.push(entry);
+    lastAction = { type: 'added', ids: [entry.id] };
+    renderToday();
+    persistDay();
+    logEvent('quick_log_entry', { meal: currentMeal, cal, protein });
+    closeQuickLog();
+    closeLogSheet();
+    snack(`${name} · ${MEAL_LABELS[currentMeal]}`, [{ label: 'Undo', fn: undoLast }]);
   }
 
   function saveTaughtFood() {
@@ -2441,6 +2496,14 @@
 
     $('teach-save-btn').addEventListener('click', saveTaughtFood);
     $('teach-cancel-btn').addEventListener('click', closeTeach);
+
+    // ----- Quick log -----
+    $('quick-log-btn').addEventListener('click', openQuickLog);
+    $('ql-cancel-btn').addEventListener('click', closeQuickLog);
+    $('ql-log-btn').addEventListener('click', logQuickEntry);
+    $('ql-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('ql-cal').focus(); });
+    $('ql-cal').addEventListener('keydown', e => { if (e.key === 'Enter') $('ql-protein').focus(); });
+    $('ql-protein').addEventListener('keydown', e => { if (e.key === 'Enter') logQuickEntry(); });
 
     $('log-close').addEventListener('click', closeLogSheet);
     $('qty-close').addEventListener('click', closeLogSheet);

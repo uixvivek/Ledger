@@ -1684,11 +1684,12 @@ body {
   width: 100%;
   max-width: 520px;
   max-height: 92vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--ink-700);
   border-top: 2px solid var(--brass);
   border-radius: 20px 20px 0 0;
-  padding: 18px 18px calc(20px + var(--safe-bottom));
   animation: slide-up 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
@@ -1697,12 +1698,77 @@ body {
     transform: translateY(24px);
     opacity: 0;
   }
-
   to {
     transform: none;
     opacity: 1;
   }
 }
+
+/* Browse view — flex column so search-results scrolls on its own */
+#view-browse {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 18px 18px 0;
+  overflow: hidden;
+}
+
+/* Static parts at the top of browse stay put */
+#view-browse .sheet-head,
+#view-browse .draft-banner,
+#view-browse [class^="eyebrow"],
+#view-browse .seg,
+#view-browse .search {
+  flex-shrink: 0;
+}
+
+/* Search results grow and scroll */
+#search-results {
+  flex: 1;
+  overflow-y: auto;
+  /* give space so content doesn't hide behind footer fade */
+  padding-bottom: 8px;
+}
+
+/* Sticky footer wrapper */
+.browse-footer {
+  flex-shrink: 0;
+  position: relative;
+  background: var(--ink-700);
+  padding: 0 0 calc(16px + var(--safe-bottom));
+}
+
+/* Subtle gradient fade above the footer buttons */
+.browse-footer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 36px;
+  background: linear-gradient(to bottom, transparent, var(--ink-700));
+  pointer-events: none;
+}
+
+/* The two action buttons sit side-by-side or stacked */
+.browse-footer-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+/* Non-browse sheet-views keep the old behaviour (own padding + scroll) */
+#view-qty,
+#view-builder {
+  padding: 18px 18px calc(20px + var(--safe-bottom));
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+
 
 .sheet-view[hidden] {
   display: none;

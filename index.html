@@ -641,48 +641,86 @@
 
         <div id="search-results"></div>
 
-        <button class="btn btn-ghost btn-block" id="build-meal-btn" type="button">Build a meal instead</button>
+        <!-- Sticky footer: action buttons + expanding panels -->
+        <div class="browse-footer">
 
-        <!-- Teach a new food -->
-        <div class="teach" id="teach-panel" hidden>
-          <span class="eyebrow">New food</span>
-          <h3 class="teach-name" id="teach-food-name"></h3>
-          <p class="card-note">Enter its numbers once. Every future log scales from these.</p>
-          <div class="stack">
-            <div class="field-grid">
+          <!-- Quick log — one-off entry, never saved to library -->
+          <div class="teach" id="quick-log-panel" hidden>
+            <span class="eyebrow">One-off item</span>
+            <p class="card-note" style="margin-top:2px;">Logs directly to today — won't appear in your food library.</p>
+            <div class="stack">
               <label class="field">
-                <span class="field-label">Measured in</span>
-                <input type="number" id="teach-ref-qty" step="any" inputmode="decimal" placeholder="100">
+                <span class="field-label">Food name</span>
+                <input type="text" id="ql-name" placeholder="e.g. Wedding biryani">
               </label>
-              <label class="field">
-                <span class="field-label">Unit</span>
-                <select id="teach-unit">
-                  <option value="g">grams</option>
-                  <option value="ml">millilitres</option>
-                  <option value="piece">pieces</option>
-                </select>
-              </label>
-            </div>
-            <div class="field-grid">
-              <label class="field">
-                <span class="field-label">Calories</span>
-                <input type="number" id="teach-cal" inputmode="numeric" placeholder="kcal">
-              </label>
-              <label class="field">
-                <span class="field-label">Protein</span>
-                <input type="number" id="teach-protein" step="any" inputmode="decimal" placeholder="grams">
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Brand</span>
-              <input type="text" id="teach-brand" placeholder="Optional">
-            </label>
-            <p class="form-error" id="teach-error" role="alert"></p>
-            <div class="btn-row">
-              <button class="btn btn-ghost" id="teach-cancel-btn" type="button">Cancel</button>
-              <button class="btn btn-primary btn-grow" id="teach-save-btn" type="button">Save and log</button>
+              <div class="field-grid">
+                <label class="field">
+                  <span class="field-label">Calories</span>
+                  <input type="number" id="ql-cal" inputmode="numeric" placeholder="kcal">
+                </label>
+                <label class="field">
+                  <span class="field-label">Protein</span>
+                  <input type="number" id="ql-protein" step="any" inputmode="decimal" placeholder="g">
+                </label>
+              </div>
+              <p class="form-error" id="ql-error" role="alert"></p>
+              <div class="btn-row">
+                <button class="btn btn-ghost" id="ql-cancel-btn" type="button">Cancel</button>
+                <button class="btn btn-primary btn-grow" id="ql-log-btn" type="button">Log it</button>
+              </div>
             </div>
           </div>
+
+          <!-- Teach a new food -->
+          <div class="teach" id="teach-panel" hidden>
+            <span class="eyebrow">New food</span>
+            <h3 class="teach-name" id="teach-food-name"></h3>
+            <p class="card-note">Enter its numbers once. Every future log scales from these.</p>
+            <div class="stack">
+              <div class="field-grid">
+                <label class="field">
+                  <span class="field-label">Measured in</span>
+                  <input type="number" id="teach-ref-qty" step="any" inputmode="decimal" placeholder="100">
+                </label>
+                <label class="field">
+                  <span class="field-label">Unit</span>
+                  <select id="teach-unit">
+                    <option value="g">grams</option>
+                    <option value="ml">millilitres</option>
+                    <option value="piece">pieces</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid">
+                <label class="field">
+                  <span class="field-label">Calories</span>
+                  <input type="number" id="teach-cal" inputmode="numeric" placeholder="kcal">
+                </label>
+                <label class="field">
+                  <span class="field-label">Protein</span>
+                  <input type="number" id="teach-protein" step="any" inputmode="decimal" placeholder="grams">
+                </label>
+              </div>
+              <label class="field">
+                <span class="field-label">Brand</span>
+                <input type="text" id="teach-brand" placeholder="Optional">
+              </label>
+              <p class="form-error" id="teach-error" role="alert"></p>
+              <div class="btn-row">
+                <button class="btn btn-ghost" id="teach-cancel-btn" type="button">Cancel</button>
+                <button class="btn btn-primary btn-grow" id="teach-save-btn" type="button">Save and log</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="browse-footer-btns">
+            <button class="btn btn-ghost btn-block" id="build-meal-btn" type="button">Build a meal instead</button>
+            <button class="btn btn-ghost btn-block" id="quick-log-btn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle;margin-right:6px;opacity:.7;"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 2v7h7M9 13h6M9 17h4" stroke-linecap="round"/></svg>
+              Quick log a one-off item
+            </button>
+          </div>
+
         </div>
       </div>
 
