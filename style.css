@@ -2155,6 +2155,43 @@ body {
 
 /* ── Day detail ────────────────────────────────────────── */
 
+/* Keep day-detail actions visible while long records scroll inside the sheet. */
+#day-detail .sheet {
+  height: min(92vh, 760px);
+  height: min(92dvh, 760px);
+  max-height: 92vh;
+  max-height: 92dvh;
+}
+
+#day-detail .sheet-head {
+  flex: 0 0 auto;
+  padding: 18px 18px 0;
+  margin-bottom: 0;
+}
+
+#day-detail .sheet-foot {
+  flex: 0 0 auto;
+}
+
+#day-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 18px 18px 8px;
+}
+
+#day-detail-body .led-row,
+#day-detail-body .led-row.is-open,
+#day-detail-body .led-row.is-close {
+  grid-template-columns: minmax(0, 1fr) 46px 58px 0;
+  gap: 6px;
+}
+
+#day-detail-body .led-del {
+  display: none;
+}
 .dd-sec {
   margin-bottom: 22px;
 }

@@ -1638,6 +1638,7 @@
         ${checkinHtml}
       </div>`;
 
+    $('day-detail-body').scrollTop = 0;
     $('day-detail').hidden = false;
   }
 
