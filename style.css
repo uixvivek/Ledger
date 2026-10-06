@@ -1770,8 +1770,9 @@ body {
 
 
 
+#view-browse[hidden],
 .sheet-view[hidden] {
-  display: none;
+  display: none !important;
 }
 
 .sheet-head {
