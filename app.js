@@ -1605,7 +1605,7 @@
     const pPct = Math.min((totalProtein / proteinTarget) * 100, 100);
 
     const foodsHtml = (d.foods || []).length
-      ? ledgerHtml(d, calTarget, false)
+      ? ledgerHtml(d, calTarget, true)
       : '<p class="empty">Nothing logged that day.</p>';
 
     const workoutsHtml = (d.workouts || []).length
@@ -1638,8 +1638,52 @@
         ${checkinHtml}
       </div>`;
 
+    $('day-detail-body').querySelectorAll('.led-del').forEach(btn => {
+      btn.addEventListener('click', () => removeHistoryFood(btn.dataset.entry));
+    });
+
     $('day-detail-body').scrollTop = 0;
     $('day-detail').hidden = false;
+  }
+
+  async function removeHistoryFood(entryId) {
+    const dk = currentDetailDateKey;
+    if (!dk) return;
+    const target = dk === todayKey ? day : historyCache[dk];
+    const foods = target && Array.isArray(target.foods) ? target.foods : [];
+    const index = foods.findIndex(entry => String(entry.id) === String(entryId));
+    if (index < 0) return;
+
+    const [entry] = foods.splice(index, 1);
+    historyCache[dk] = target;
+    const saved = await storageSet('day:' + dk, target);
+    if (!saved) {
+      foods.splice(index, 0, entry);
+      return;
+    }
+
+    if (dk === todayKey) renderToday();
+    await openDayDetail(dk);
+    renderHistory();
+    logEvent('history_food_removed');
+    snack(`Removed ${entry.name}`, [{
+      label: 'Undo',
+      fn: async () => {
+        const restoredFoods = target.foods || (target.foods = []);
+        restoredFoods.splice(Math.min(index, restoredFoods.length), 0, entry);
+        const restored = await storageSet('day:' + dk, target);
+        if (!restored) {
+          const at = restoredFoods.findIndex(item => String(item.id) === String(entry.id));
+          if (at >= 0) restoredFoods.splice(at, 1);
+          return;
+        }
+        historyCache[dk] = target;
+        if (dk === todayKey) renderToday();
+        await openDayDetail(dk);
+        renderHistory();
+        logEvent('history_food_remove_undone');
+      }
+    }]);
   }
 
   function closeDayDetail() {

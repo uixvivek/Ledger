@@ -2186,12 +2186,14 @@ body {
 #day-detail-body .led-row,
 #day-detail-body .led-row.is-open,
 #day-detail-body .led-row.is-close {
-  grid-template-columns: minmax(0, 1fr) 46px 58px 0;
+  grid-template-columns: minmax(0, 1fr) 46px 58px 40px;
   gap: 6px;
 }
 
 #day-detail-body .led-del {
-  display: none;
+  display: grid;
+  width: 40px;
+  color: var(--ink-3);
 }
 .dd-sec {
   margin-bottom: 22px;
