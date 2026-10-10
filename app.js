@@ -53,7 +53,7 @@
     };
   }
   function defaultDay() {
-    return { dayMode: 'nonCollege', foods: [], workouts: [], weight: null, sleep: null, checkinDone: false };
+    return { dayMode: 'nonCollege', foods: [], workouts: [], weight: null, sleep: null, notes: '', checkinDone: false };
   }
 
   // ---------- Storage layer ----------
@@ -225,15 +225,16 @@
     day.calorieTarget = currentCalorieTarget();
     day.proteinTarget = profile.proteinTarget;
 
-    if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null) {
+    if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null || (day.notes && day.notes.trim())) {
       if (!profile.loggedDates.includes(todayKey)) {
         profile.loggedDates.push(todayKey);
         profile.loggedDates.sort();
         await storageSet('profile', profile);
       }
     }
-    await storageSet('day:' + todayKey, day);
+    const saved = await storageSet('day:' + todayKey, day);
     renderHeader();
+    return saved;
   }
 
   function computeStreak(loggedDates) {
@@ -1446,7 +1447,23 @@
         await storageSet('profile', profile);
       }
 
-      const sortedDates = [...combinedDates].reverse().slice(0, 30);
+      const priorWeekStart = new Date();
+      priorWeekStart.setHours(0, 0, 0, 0);
+      priorWeekStart.setDate(priorWeekStart.getDate() - 7);
+      const priorWeekStartKey = fmtKey(priorWeekStart);
+      const sortedDates = combinedDates
+        .filter(dk => dk >= priorWeekStartKey && dk < todayKey)
+        .sort()
+        .reverse();
+
+      if (!sortedDates.length) {
+        historyRows = [];
+        el.innerHTML = '<p class="empty"><strong>No history in the past 7 days</strong>Older entries are still available from the calendar above.</p>';
+        renderHeader();
+        renderHistoryAverages();
+        renderStreakCalendar();
+        return;
+      }
 
       historyRows = await Promise.all(sortedDates.map(async dk => {
         const found = kvRows.find(r => r.key === 'day:' + dk);
@@ -1496,14 +1513,17 @@
     }
   }
 
-  // ---------- 7-Day Averages (Weekly rolling) ----------
+  // ---------- Previous 7 calendar days (today excluded) ----------
   function renderHistoryAverages() {
     const avgCalEl = $('hist-avg-cal');
     const avgProEl = $('hist-avg-pro');
     if (!avgCalEl || !avgProEl) return;
 
-    // Rolling 7-day average of calories and protein across last 7 logged days
-    const window7 = historyRows.slice(0, 7);
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 7);
+    const startKey = fmtKey(start);
+    const window7 = historyRows.filter(r => r.dk >= startKey && r.dk < todayKey);
     if (!window7.length) {
       avgCalEl.textContent = '—';
       avgProEl.textContent = '—';
@@ -1618,6 +1638,12 @@
     const checkinHtml = checkinParts.length
       ? `<p class="dd-note">${checkinParts.join(' · ')}</p>`
       : '<p class="empty">No check-in logged.</p>';
+    const notesHtml = `
+      <label class="field history-note-field" for="history-note-input">
+        <span class="field-label">Note for this day</span>
+        <textarea id="history-note-input" rows="4" maxlength="2000" placeholder="Add a note about this day…">${escapeHtml(d.notes || '')}</textarea>
+      </label>
+      <button class="btn btn-ghost btn-block history-note-save" id="save-history-note-btn" type="button">Save note</button>`;
 
     $('day-detail-body').innerHTML = `
       <div class="dd-sec">
@@ -1636,14 +1662,39 @@
       <div class="dd-sec">
         <span class="eyebrow">Morning check-in</span>
         ${checkinHtml}
+      </div>
+      <div class="dd-sec">
+        <span class="eyebrow">Daily note</span>
+        ${notesHtml}
       </div>`;
 
     $('day-detail-body').querySelectorAll('.led-del').forEach(btn => {
       btn.addEventListener('click', () => removeHistoryFood(btn.dataset.entry));
     });
+    $('save-history-note-btn').addEventListener('click', saveHistoryNote);
 
     $('day-detail-body').scrollTop = 0;
     $('day-detail').hidden = false;
+  }
+
+  async function saveHistoryNote() {
+    const dk = currentDetailDateKey;
+    const target = dk === todayKey ? day : historyCache[dk];
+    if (!dk || !target) return;
+
+    const previous = target.notes || '';
+    target.notes = $('history-note-input').value.trim();
+    const saved = await storageSet('day:' + dk, target);
+    if (!saved) {
+      target.notes = previous;
+      $('history-note-input').value = previous;
+      return;
+    }
+
+    historyCache[dk] = target;
+    if (dk === todayKey) $('daily-note-input').value = target.notes;
+    logEvent('history_note_saved', { date: dk, hasNote: !!target.notes });
+    snack(target.notes ? 'Note saved for this day' : 'Note cleared for this day');
   }
 
   async function removeHistoryFood(entryId) {
@@ -2463,6 +2514,7 @@
       return;
     }
     if (!day) day = defaultDay();
+    $('daily-note-input').value = day.notes || '';
 
     restoreMealDraftLocal();
 
@@ -2629,6 +2681,14 @@
     });
 
     // ----- Check-in -----
+    $('save-daily-note-btn').addEventListener('click', async () => {
+      day.notes = $('daily-note-input').value.trim();
+      if (await persistDay()) {
+        logEvent('daily_note_saved', { hasNote: !!day.notes });
+        snack(day.notes ? 'Daily note saved' : 'Daily note cleared');
+      }
+    });
+
     $('save-checkin-btn').addEventListener('click', () => {
       const w = $('morning-weight').value;
       const s = $('sleep-hours').value;

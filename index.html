@@ -223,6 +223,17 @@
         </section>
 
         <section class="sec">
+          <div class="sec-head"><span class="eyebrow">Daily note</span></div>
+          <div class="card daily-note-card">
+            <label class="field" for="daily-note-input">
+              <span class="field-label">Anything to remember about today?</span>
+              <textarea id="daily-note-input" rows="4" maxlength="2000" placeholder="A meal out, how training felt, or anything else…"></textarea>
+            </label>
+            <button class="btn btn-ghost btn-block" id="save-daily-note-btn" type="button">Save note</button>
+          </div>
+        </section>
+
+        <section class="sec">
           <div class="sec-head"><span class="eyebrow">Training</span></div>
           <div class="card">
             <div class="stack">
@@ -287,7 +298,7 @@
                 <span class="hist-stat-val" id="hist-avg-cal">—</span>
                 <span class="hist-stat-unit">kcal</span>
               </div>
-              <span class="hist-stat-sub">Last 7 days</span>
+              <span class="hist-stat-sub">Previous 7 days</span>
             </div>
             <div class="hist-stat-card">
               <span class="hist-stat-label">Avg Protein</span>
@@ -295,7 +306,7 @@
                 <span class="hist-stat-val" id="hist-avg-pro">—</span>
                 <span class="hist-stat-unit">g</span>
               </div>
-              <span class="hist-stat-sub">Last 7 days</span>
+              <span class="hist-stat-sub">Previous 7 days</span>
             </div>
           </div>
 

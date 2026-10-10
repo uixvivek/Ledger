@@ -717,7 +717,8 @@ body {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
   font-family: var(--sans);
   font-size: 0.95rem;
@@ -729,12 +730,20 @@ body {
   min-height: 48px;
 }
 
+.field textarea {
+  min-height: 112px;
+  resize: vertical;
+  line-height: 1.5;
+  padding: 12px 14px;
+}
+
 .field input::placeholder {
   color: var(--ink-3);
 }
 
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   border-color: var(--brass);
   outline: none;
 }
@@ -2217,6 +2226,22 @@ body {
   color: var(--ink-1);
   padding: 12px 0;
   margin: 0;
+}
+
+.day-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--sans);
+  font-weight: 400;
+  font-variant-numeric: normal;
+}
+
+.history-note-field textarea {
+  min-height: 104px;
+}
+
+.history-note-save {
+  margin-top: 12px;
 }
 
 /* ── Snackbar ──────────────────────────────────────────── */
