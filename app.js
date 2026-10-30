@@ -131,6 +131,9 @@
   // ---------- App state ----------
   let profile = null;
   let day = null;
+  let realTodayDay = null;
+  let editingDateKey = null;
+  let originalTargetDaySnapshot = null;
   let historyCache = {};
   let historyRows = [];
 
@@ -218,21 +221,22 @@
   function toast(msg) { snack(msg || 'Saved'); }
 
   async function persistDay() {
-    // Snapshot the targets that are active right now onto today's record.
-    // Once this date is no longer "today," nothing writes to it again, so
-    // this value naturally freezes — History always shows what was true
-    // then, not whatever the target happens to be when you're looking back.
     day.calorieTarget = currentCalorieTarget();
     day.proteinTarget = profile.proteinTarget;
 
+    const dk = editingDateKey || todayKey;
+
     if (day.foods.length || day.workouts.length || day.weight != null || day.sleep != null || (day.notes && day.notes.trim())) {
-      if (!profile.loggedDates.includes(todayKey)) {
-        profile.loggedDates.push(todayKey);
+      if (!profile.loggedDates.includes(dk)) {
+        profile.loggedDates.push(dk);
         profile.loggedDates.sort();
         await storageSet('profile', profile);
       }
     }
-    const saved = await storageSet('day:' + todayKey, day);
+    const saved = await storageSet('day:' + dk, day);
+    if (editingDateKey) {
+      historyCache[editingDateKey] = JSON.parse(JSON.stringify(day));
+    }
     renderHeader();
     return saved;
   }
@@ -634,7 +638,11 @@
     const streak = computeStreak(profile.loggedDates);
     $('streak-num').textContent = streak;
     $('streak-plural').textContent = streak === 1 ? '' : 's';
-    $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    if (editingDateKey) {
+      $('today-date-label').textContent = dateFromKey(editingDateKey).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    } else {
+      $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    }
     $('you-name').textContent = profile.name || 'You';
   }
 
@@ -1585,13 +1593,19 @@
       btn.textContent = d;
       btn.setAttribute('data-dk', dk);
 
+      const isFuture = dk > todayKey;
       const dayDate = new Date(y, m, d);
       const dayLabel = dayDate.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
       btn.setAttribute('aria-label', `${dayLabel}: ${isLogged ? 'Logged' : 'Not logged'}${isToday ? ', Today' : ''}`);
 
-      if (isLogged) {
-        btn.title = `${dayLabel} — Tap to view details`;
+      if (!isFuture) {
+        btn.title = isLogged
+          ? `${dayLabel} — Tap to view details`
+          : `${dayLabel} — Tap to add data`;
         btn.addEventListener('click', () => openDayDetail(dk));
+      } else {
+        btn.disabled = true;
+        btn.classList.add('is-future');
       }
 
       gridEl.appendChild(btn);
@@ -1605,18 +1619,32 @@
   // ---------- Day detail ----------
   async function openDayDetail(dk) {
     currentDetailDateKey = dk;
-    let d = historyCache[dk] || (dk === todayKey ? day : null);
+
+    let d = historyCache[dk] || (dk === todayKey && !editingDateKey ? day : null);
     if (!d) {
       d = await storageGet('day:' + dk);
       if (d) historyCache[dk] = d;
     }
-    if (!d) return;
+    // For unlogged days, create a blank default to allow viewing and editing
+    if (!d) {
+      d = defaultDay();
+      historyCache[dk] = d;
+    }
+
     logEvent('history_day_opened');
 
-    $('day-detail-title').textContent = dk === todayKey
+    const label = dk === todayKey
       ? 'Today'
       : dateFromKey(dk).toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' });
+    $('day-detail-title').textContent = label;
 
+    renderDayDetailView(dk, d);
+
+    $('day-detail-body').scrollTop = 0;
+    $('day-detail').hidden = false;
+  }
+
+  function renderDayDetailView(dk, d) {
     const totalProtein = (d.foods || []).reduce((s, f) => s + f.protein, 0);
     const calTarget = d.calorieTarget != null
       ? d.calorieTarget
@@ -1672,9 +1700,156 @@
       btn.addEventListener('click', () => removeHistoryFood(btn.dataset.entry));
     });
     $('save-history-note-btn').addEventListener('click', saveHistoryNote);
+  }
 
-    $('day-detail-body').scrollTop = 0;
-    $('day-detail').hidden = false;
+  // ---------- Historical Day Edit Mode ----------
+  async function enterDayEditMode(dk) {
+    if (!dk) return;
+
+    // If clicking edit on today when not in edit mode, simply go to today
+    if (dk === todayKey && !editingDateKey) {
+      closeDayDetail();
+      switchTab('today');
+      snack('Opened today');
+      return;
+    }
+
+    // Save backup of today's live day object
+    if (!editingDateKey) {
+      realTodayDay = JSON.parse(JSON.stringify(day));
+    }
+
+    editingDateKey = dk;
+
+    let targetDay = historyCache[dk];
+    if (!targetDay) {
+      targetDay = await storageGet('day:' + dk);
+      if (targetDay) historyCache[dk] = targetDay;
+    }
+    if (!targetDay) {
+      targetDay = defaultDay();
+      historyCache[dk] = targetDay;
+    }
+
+    originalTargetDaySnapshot = JSON.parse(JSON.stringify(targetDay));
+    day = JSON.parse(JSON.stringify(targetDay));
+
+    closeDayDetail();
+    switchTab('today');
+
+    const dObj = dateFromKey(dk);
+    const shortLabel = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+    const fullLabel = dObj.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+
+    // Update bottom nav: replace Today with that day's date and show Save button
+    const tabbar = document.querySelector('.tabbar');
+    if (tabbar) tabbar.classList.add('is-editing');
+    const todayLabel = $('tab-today-label');
+    if (todayLabel) todayLabel.textContent = shortLabel;
+
+    // Update top edit banner
+    const editBar = $('edit-mode-bar');
+    if (editBar) {
+      editBar.hidden = false;
+      const dateEl = $('edit-mode-date-label');
+      if (dateEl) dateEl.textContent = fullLabel;
+    }
+
+    // Update statement title
+    $('today-date-label').textContent = shortLabel;
+
+    // Populate notes and check-in inputs
+    $('daily-note-input').value = day.notes || '';
+    if (day.weight != null) $('morning-weight').value = day.weight;
+    if (day.sleep != null) $('sleep-hours').value = day.sleep;
+
+    // Render today panel with this day's data
+    renderToday();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    logEvent('history_day_edit_mode_entered', { date: dk });
+    snack(`Editing ${shortLabel}. Make changes and tap Save.`, [
+      { label: 'Save', fn: () => exitDayEditMode(true) },
+      { label: 'Cancel', fn: () => exitDayEditMode(false) }
+    ]);
+  }
+
+  async function exitDayEditMode(shouldSave) {
+    if (!editingDateKey) return;
+    const dk = editingDateKey;
+    const dObj = dateFromKey(dk);
+    const shortLabel = dObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+
+    if (shouldSave) {
+      day.calorieTarget = day.calorieTarget != null
+        ? day.calorieTarget
+        : (day.dayMode === 'college' ? profile.calorieTargets.college : profile.calorieTargets.nonCollege);
+      day.proteinTarget = profile.proteinTarget;
+
+      const hasData = (day.foods && day.foods.length) || (day.workouts && day.workouts.length) || day.weight != null || day.sleep != null || (day.notes && day.notes.trim());
+
+      let profChanged = false;
+      if (hasData && !profile.loggedDates.includes(dk)) {
+        profile.loggedDates.push(dk);
+        profile.loggedDates.sort();
+        profChanged = true;
+      } else if (!hasData && profile.loggedDates.includes(dk)) {
+        profile.loggedDates = profile.loggedDates.filter(k => k !== dk);
+        profChanged = true;
+      }
+      if (profChanged) {
+        await storageSet('profile', profile);
+      }
+
+      const saved = await storageSet('day:' + dk, day);
+      if (!saved) {
+        snack('Failed to save edits — check your connection');
+        return;
+      }
+      historyCache[dk] = JSON.parse(JSON.stringify(day));
+      logEvent('history_day_edit_saved', { date: dk });
+    } else {
+      // Cancelled: revert storage and cache if we had a prior snapshot
+      if (originalTargetDaySnapshot) {
+        historyCache[dk] = originalTargetDaySnapshot;
+        await storageSet('day:' + dk, originalTargetDaySnapshot);
+      }
+      snack('Edits cancelled');
+    }
+
+    // Clean up edit mode
+    editingDateKey = null;
+    originalTargetDaySnapshot = null;
+
+    if (realTodayDay) {
+      day = realTodayDay;
+      realTodayDay = null;
+    } else {
+      day = (await storageGet('day:' + todayKey)) || defaultDay();
+    }
+
+    // Restore bottom nav
+    const tabbar = document.querySelector('.tabbar');
+    if (tabbar) tabbar.classList.remove('is-editing');
+    const todayLabel = $('tab-today-label');
+    if (todayLabel) todayLabel.textContent = 'Today';
+
+    // Restore top banner
+    const editBar = $('edit-mode-bar');
+    if (editBar) editBar.hidden = true;
+
+    // Restore today date label
+    $('today-date-label').textContent = today.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    $('daily-note-input').value = day.notes || '';
+
+    // Re-render
+    renderToday();
+    renderHistory();
+    renderStreakCalendar();
+
+    if (shouldSave) {
+      snack(`Saved edits for ${shortLabel}`);
+    }
   }
 
   async function saveHistoryNote() {
@@ -1692,7 +1867,7 @@
     }
 
     historyCache[dk] = target;
-    if (dk === todayKey) $('daily-note-input').value = target.notes;
+    if (dk === todayKey || dk === editingDateKey) $('daily-note-input').value = target.notes;
     logEvent('history_note_saved', { date: dk, hasNote: !!target.notes });
     snack(target.notes ? 'Note saved for this day' : 'Note cleared for this day');
   }
@@ -1713,7 +1888,7 @@
       return;
     }
 
-    if (dk === todayKey) renderToday();
+    if (dk === todayKey || dk === editingDateKey) renderToday();
     await openDayDetail(dk);
     renderHistory();
     logEvent('history_food_removed');
@@ -1729,7 +1904,7 @@
           return;
         }
         historyCache[dk] = target;
-        if (dk === todayKey) renderToday();
+        if (dk === todayKey || dk === editingDateKey) renderToday();
         await openDayDetail(dk);
         renderHistory();
         logEvent('history_food_remove_undone');
@@ -2654,10 +2829,21 @@
       });
     }
     $('day-detail-close').addEventListener('click', closeDayDetail);
-    $('day-detail-save-btn').addEventListener('click', () => {
-      if (currentDetailDateKey) downloadDayReport(currentDetailDateKey);
+    $('day-detail-edit-btn').addEventListener('click', () => {
+      if (currentDetailDateKey) enterDayEditMode(currentDetailDateKey);
     });
-    $('day-detail-save-full-btn').addEventListener('click', () => {
+
+    // Historical Day Edit Mode controls
+    const topSaveBtn = $('edit-mode-save-top-btn');
+    if (topSaveBtn) {
+      topSaveBtn.addEventListener('click', () => exitDayEditMode(true));
+    }
+    const topCancelBtn = $('edit-mode-cancel-btn');
+    if (topCancelBtn) {
+      topCancelBtn.addEventListener('click', () => exitDayEditMode(false));
+    }
+
+    $('day-detail-save-btn').addEventListener('click', () => {
       if (currentDetailDateKey) downloadDayReport(currentDetailDateKey);
     });
     $('day-detail').addEventListener('click', e => {

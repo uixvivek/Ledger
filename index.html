@@ -173,6 +173,18 @@
       <!-- ═════════ TODAY ═════════ -->
       <section class="panel is-active" id="panel-today">
 
+        <!-- Historical Day Edit Mode Banner -->
+        <div class="edit-mode-bar" id="edit-mode-bar" hidden>
+          <div class="edit-mode-info">
+            <span class="edit-mode-badge">Editing historical day</span>
+            <span class="edit-mode-date-label" id="edit-mode-date-label">—</span>
+          </div>
+          <div class="edit-mode-actions">
+            <button class="btn btn-quiet btn-sm" id="edit-mode-cancel-btn" type="button">Cancel</button>
+            <button class="btn btn-primary btn-sm" id="edit-mode-save-top-btn" type="button">Save</button>
+          </div>
+        </div>
+
         <div class="stmt-head">
           <div>
             <span class="eyebrow">Statement for</span>
@@ -356,7 +368,7 @@
 
         <!-- History Log of Each Day -->
         <div class="hist-list-wrap">
-          <p class="sec-note">Tap a day to see what you logged.</p>
+          <p class="sec-note">Tap a day to view or edit. Use the calendar above to open any past day.</p>
           <div class="card card-flush" id="history-list"></div>
         </div>
 
@@ -584,7 +596,7 @@
           <path d="M5 3h14v18H5z" />
           <path d="M9 8h6M9 12h6M9 16h3" stroke-linecap="round" />
         </svg>
-        <span>Today</span>
+        <span id="tab-today-label">Today</span>
       </button>
       <button class="tab" data-tab="history" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -842,6 +854,12 @@
               <path d="M12 3v13m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
+          <button class="icon-btn" id="day-detail-edit-btn" type="button" aria-label="Edit this day" title="Edit day">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            </svg>
+          </button>
           <button class="icon-btn" id="day-detail-close" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
@@ -850,14 +868,6 @@
         </div>
       </div>
       <div id="day-detail-body"></div>
-      <div class="sheet-foot" style="margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--ink-500);">
-        <button class="btn btn-primary btn-block" id="day-detail-save-full-btn" type="button" style="display:flex;align-items:center;justify-content:center;gap:8px;">
-          <svg viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2;">
-            <path d="M12 3v13m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Save Day Report (Image)
-        </button>
-      </div>
     </div>
   </div>
 

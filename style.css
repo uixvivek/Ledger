@@ -2244,6 +2244,97 @@ body {
   margin-top: 12px;
 }
 
+/* ── Historical Day Edit Mode ───────────────────────────── */
+
+/* Edit mode banner at top of Today panel */
+.edit-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  background: linear-gradient(135deg, rgba(196, 136, 0, 0.22), rgba(255, 179, 0, 0.1));
+  border: 1px solid rgba(196, 136, 0, 0.45);
+  border-radius: var(--r-card, 16px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
+  animation: editBarSlide 0.25s ease-out;
+}
+
+.edit-mode-bar[hidden] {
+  display: none !important;
+}
+
+@keyframes editBarSlide {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.edit-mode-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edit-mode-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass, #c48800);
+  font-family: var(--wide);
+}
+
+.edit-mode-date-label {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink-0, #fff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edit-mode-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.edit-mode-actions .btn-sm {
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
+/* Nav bar styles during edit mode */
+.tabbar.is-editing [data-tab="today"] {
+  color: var(--brass, #c48800);
+}
+
+.tabbar.is-editing [data-tab="today"] svg {
+  stroke: var(--brass, #c48800);
+}
+
+
+
+/* Future calendar days */
+.cal-day.is-future {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+/* Unlogged past days — subtle hover so they feel clickable */
+.cal-day:not(.is-logged):not(.is-today):not(.is-future):not([disabled]) {
+  cursor: pointer;
+}
+
+.cal-day:not(.is-logged):not(.is-today):not(.is-future):not([disabled]):hover {
+  background: var(--ink-500);
+  border-color: var(--ink-450);
+}
+
 /* ── Snackbar ──────────────────────────────────────────── */
 
 .snackbar {
